@@ -28,8 +28,8 @@ DASHBOARDS = [
     {
         "key": "what_if_analysis",
         "label": "What-If Analysis & WisRule",
-        "title": "What are the predicted values of these parameters based on the what-if analysis?",
-        "subtitle": "Cognitive WisRule Association Rules & Machine Learning What-If Prediction Engine",
+        "title": "WisRule Cognitive Association Rules Mining",
+        "subtitle": "Multi-Dimensional Rule Discovery Across Time, Location & Context (Khan & Shaheen, 2022)",
         "icon": "scenario",
         "module": "dashboards.what_if_analysis.page",
         "units": [],
