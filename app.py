@@ -12,11 +12,12 @@ from core.auth import (
 )
 from core.styles import inject_css
 from core.icons import icon
-from core.unit_slicer import render_sidebar_unit_slicer
+from core.reporting import begin_report, render_export_bar
+from core.unit_slicer import get_units, render_sidebar_unit_slicer
 from core.year_filter import get_year_filter, is_filter_active
 from dashboards.registry import DASHBOARDS, load_dashboard_module
 
-# ---------------- Page Config ----------------
+# Page Config
 st.set_page_config(
     page_title=APP_TITLE,
     page_icon=APP_ICON,
@@ -27,29 +28,23 @@ st.set_page_config(
 )
 inject_css()
 
-# ---------------- Login gate ----------------
-# LOGIN_MODE = "streamlit" -> the built-in login screen below protects :8501.
-# LOGIN_MODE = "react"     -> legacy value from the old React portal, which has
-#                             been removed; nothing listens on :5173 anymore.
-# Home's pillar cards reload the page (?nav=q1..), which starts a brand-new
-# session; try_auto_login() rebuilds it from the signed cookie so a signed-in
-# user lands straight on the question page instead of back at the login screen.
+# Login gate LOGIN_MODE = "streamlit" -> the built-in login screen below protects :8501.
 if LOGIN_MODE == "streamlit":
     try_auto_login()
     if not is_authenticated():
         render_login_page()
         st.stop()
 
-# ---------------- Sidebar: signed-in user + dashboard selector ----------------
+# Sidebar: signed-in user + dashboard selector
 if current_user() is not None:
     if render_user_chip():
         logout()
         st.rerun()
     
-    # ── Data Entry Button (below logout) — REMOVED for cleaner sidebar ──
+    # Data Entry Button (below logout) — REMOVED for cleaner sidebar
     st.sidebar.divider()
 
-# ---------------- Sidebar: dashboard selector ----------------
+# Sidebar: dashboard selector
 st.sidebar.markdown(
     '<div style="color:#8B95A7;font-size:11px;text-transform:uppercase;'
     'letter-spacing:1px;padding:4px 12px 8px;">Dashboards</div>',
@@ -58,7 +53,7 @@ st.sidebar.markdown(
 
 labels = [d["label"] for d in DASHBOARDS]
 
-# Check query parameters (e.g. from home card arrow clicks ?nav=q1)
+# Check query parameters (e.g.
 if "nav" in st.query_params:
     target_q = st.query_params.get("nav")
     matched_dash = next((d for d in DASHBOARDS if d["key"].lower() == str(target_q).lower() or d["label"] == target_q), None)
@@ -69,9 +64,7 @@ if "nav" in st.query_params:
     except Exception:
         pass
 
-# The Energy Overview home tiles ask for a dashboard by st.session_state
-# ["nav_pending"]; we must apply it BEFORE the selectbox is instantiated
-# (widget-state writes are rejected after the widget exists in a run).
+# The Energy Overview home tiles ask for a dashboard by st.session_state ["nav_pending"]
 _pending_nav = st.session_state.pop("nav_pending", None)
 if _pending_nav and _pending_nav in labels:
     st.session_state["nav_selector"] = _pending_nav
@@ -90,8 +83,7 @@ if is_filter_active():
         unsafe_allow_html=True
     )
 
-# ---------------- Header (dynamic per dashboard) ----------------
-# One shared header card for every dashboard, Home included.
+# Header (dynamic per dashboard) One shared header card for every dashboard, Home
 dash_title    = selected.get("title",    APP_TITLE)
 dash_subtitle = selected.get("subtitle", APP_SUBTITLE)
 dash_icon     = selected.get("icon",     "overview")
@@ -109,25 +101,27 @@ st.markdown(
 
 dashboard_module = load_dashboard_module(selected["module"])
 
-# ---------------- 1. Dashboard's own slicers (Scenario, Growth Rate, Year Range) ---
+# 1. Dashboard's own slicers (Scenario, Growth Rate, Year Range)
 sidebar_fn = getattr(dashboard_module, "sidebar", None)
 if callable(sidebar_fn):
     sidebar_fn()
 
-# ---------------- 2. Global unit selection ----------------
-# Only the unit families this dashboard actually renders are offered.
-# Drawn flat in the sidebar (no expander), the same way Home shows them.
+# 2. Global unit selection Only the unit families this dashboard actually renders
 if selected.get("key") != "home" and selected.get("units"):
     render_sidebar_unit_slicer(selected.get("units"), in_expander=False)
 
-# ---------------- 3. Dashboard body ----------------
+# 3. Dashboard body
+begin_report(
+    selected,
+    units=get_units(),
+    year_filter=get_year_filter() if is_filter_active() else None,
+)
 dashboard_module.render()
+render_export_bar()
 
-# ---------------- Footer ----------------
+# Footer
 st.divider()
 st.caption("Data Sources: Our World in Data | Ember | IMF DataMapper | Pakistan Economic Survey | NEPRA State of the Industry Reports | OGRA reports | HDIP Pakistan Energy Yearbook")
 
-# ---------------- Session cookie keeper ----------------
-# Zero-height component: pushes the signed cookie once after a manual sign-in
-# so later card-click reloads auto-login (invisible in the steady state).
+# Session cookie keeper Zero-height component: pushes the signed cookie once after
 maintain_session_cookie()

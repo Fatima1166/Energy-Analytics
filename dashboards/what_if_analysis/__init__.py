@@ -1,4 +1,2 @@
-"""
-dashboards/what_if_analysis -- Dynamic What-If Prediction & WisRule Dashboard.
-"""
+"""Dynamic What-If Prediction & WisRule Dashboard."""
 

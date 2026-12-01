@@ -1,41 +1,4 @@
-"""
-core/sustainability_engine.py -- question 8:
-"What optimal strategy may be opted to make energy development sustainable?"
-
-This is the analysis engine behind the Sustainable Energy Strategy dashboard.
-Unlike the earlier question dashboards (which compute inside their page
-module), Q8 follows a strict engine/presentation split:
-
-    engine (this file)  -- pure pandas/numpy, no Streamlit, no MySQL.
-    page (dashboard)    -- fetches frames, calls the engine, renders charts.
-
-Model -- a four-pillar sustainability index (the "extended trilemma"):
-
-    SECURITY     affordability-independent supply: import dependence,
-                 gas self-sufficiency, generation diversity (1 - HHI)
-    ECONOMY      system economics: grid (T&D) efficiency, LNG unit-price
-                 pressure, per-unit cost of delivered electricity trends
-    ENVIRONMENT  decarbonisation: renewable generation share
-    ACCESS       modern energy access: per-capita electricity consumption,
-                 demand coverage
-
-Each component metric is mapped onto a 0-100 score.  Metrics with an
-agreed absolute benchmark use it directly; ambiguous metrics are
-auto-calibrated against their own 10th-90th percentile envelope, so the
-scoring adapts to the data instead of hard-coded ranges.
-
-The engine then:
-  1. builds the yearly indicator frame          (build_indicator_frame)
-  2. weights pillars per the analyst's strategy (apply_weights)
-  3. ranks a strategy library and selects the
-     least-cost package within a budget         (select_optimal_package)
-  4. projects pillar trajectories to the 2035
-     horizon for BAU / announced / optimal
-     pathways                                   (project_pathways)
-
-All values are in the base units documented in core/units.py (TOE, GWh,
-MW, BCF, t, USD).  Conversion to display units happens at render time.
-"""
+"""What optimal strategy may be opted to make energy development sustainable?"."""
 
 from __future__ import annotations
 
@@ -44,7 +7,7 @@ from typing import Dict, List, Optional, Sequence
 import numpy as np
 import pandas as pd
 
-# ══════════════════════════════ constants ═══════════════════════════════════
+# constants
 
 PILLARS: List[str] = ["security", "economy", "environment", "access"]
 
@@ -59,9 +22,9 @@ HISTORY_START = 1999
 HISTORY_END = 2024
 
 # Absolute scoring benchmarks (IEA / SDG7 / Pakistan NEP anchors)
-TARGET_IMPORT_DEP_MAX   = 30.0    # % of supply imported  -> 0 score at/above
+TARGET_IMPORT_DEP_MAX   = 30.0    # % of supply imported -> 0 score at/above
 TARGET_GAS_SS           = 70.0    # % domestic gas / demand
-TARGET_RE_SHARE         = 60.0    # % RE in generation  -> full score
+TARGET_RE_SHARE         = 60.0    # % RE in generation -> full score
 TARGET_GRID_EFF         = 90.0    # % delivered / generated -> full score
 TARGET_PC_KWH           = 1000.0  # kWh per capita electricity -> full score
 
@@ -75,7 +38,7 @@ RE_COLS = ["gen_hydro_gwh", "gen_solar_gwh", "gen_wind_gwh",
            "gen_other_renewables_gwh"]
 
 
-# ══════════════════════════ scoring helpers ══════════════════════════════════
+# scoring helpers
 
 def _clip100(x) -> pd.Series:
     return pd.Series(x).clip(0.0, 100.0)
@@ -101,11 +64,7 @@ def _score_lower_is_better(series: pd.Series, best: float, worst: float) -> pd.S
 
 
 def _auto_calibrate(series: pd.Series, higher_is_better: bool = True) -> pd.Series:
-    """Percentile-envelope scoring (robust when no absolute benchmark exists).
-
-    10th percentile -> 0, 90th percentile -> 100 (direction as requested).
-    Flat series fall back to a neutral 50.
-    """
+    """Percentile-envelope scoring (robust when no absolute benchmark exists)."""
     s = pd.to_numeric(series, errors="coerce")
     if s.notna().sum() == 0:
         return pd.Series(np.nan, index=s.index, dtype=float)
@@ -124,7 +83,7 @@ def _safe_div(a, b):
     return a / b.replace(0, np.nan)
 
 
-# ══════════════════════ 1. indicator frame construction ═════════════════════
+# 1. indicator frame construction
 
 def build_indicator_frame(
     re_df: pd.DataFrame,
@@ -135,11 +94,7 @@ def build_indicator_frame(
     lng_df: pd.DataFrame,
     econ_df: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Assemble the per-year component metrics and pillar scores.
-
-    Every input frame is optional; missing metrics degrade to NaN and the
-    pillar score renormalises over whatever components are available.
-    """
+    """Assemble the per-year component metrics and pillar scores."""
     years = sorted(
         set(_years(re_df)) | set(_years(gen_df)) | set(_years(ps_df))
         | set(_years(gas_df)) | set(_years(econ_df))
@@ -151,20 +106,16 @@ def build_indicator_frame(
     # calendar_year is the alignment index for every derived column
     idx = pd.DataFrame({"calendar_year": years}).set_index("calendar_year")
 
-    # ── generation mix metrics (fact_renewable_energy) ──────────────────────
+    # generation mix metrics (fact_renewable_energy)
     if re_df is not None and not re_df.empty:
         r = re_df.drop_duplicates("calendar_year").set_index("calendar_year")
         r = r.reindex(years)
-        # A column the record never filled (gen_other_renewables_gwh is NULL in
-        # every year) is not a zero, it is an absent source: drop it instead of
-        # summing it, or it would silently hold back a year from being scored.
+        # A column the record never filled (gen_other_renewables_gwh is NULL in every year)
         gen_cols = [c for c in GEN_MIX_COLS
                     if c in r.columns
                     and pd.to_numeric(r[c], errors="coerce").notna().any()]
         mix = r[gen_cols].apply(pd.to_numeric, errors="coerce")
-        # min_count matters more than the sum itself: a year that leaves any
-        # reported fuel blank (1999 has no coal/gas/nuclear row) has no total,
-        # rather than a total quietly missing three plants.
+        # min_count matters more than the sum itself: a year that leaves any reported fuel
         total_gen = mix.sum(axis=1, min_count=len(mix.columns))
         re_cols = [c for c in RE_COLS if c in mix.columns]
         re_gen = (mix[re_cols].sum(axis=1, min_count=len(re_cols))
@@ -172,14 +123,12 @@ def build_indicator_frame(
         idx["gen_total_gwh"] = total_gen
         idx["re_gen_gwh"] = re_gen
         idx["re_share_pct"] = _safe_div(re_gen, total_gen) * 100.0
-        # generation diversity  1 - HHI  (0 = mono-source, ->1 = even mix)
-        # No fillna here: blanking the shares to 0 read as "every source equally
-        # small", which scored an unreported year as perfect diversity.
+        # generation diversity 1 - HHI (0 = mono-source, ->1 = even mix) No fillna here
         shares = mix.div(total_gen.replace(0, np.nan), axis=0)
         hhi = (shares ** 2).sum(axis=1, min_count=len(mix.columns))
         idx["diversity_idx"] = (1.0 - hhi) * 100.0
 
-    # ── grid efficiency (generation + T&D losses) ───────────────────────────
+    # grid efficiency (generation + T&D losses)
     if gen_df is not None and not gen_df.empty and td_df is not None and not td_df.empty:
         g = gen_df.drop_duplicates("calendar_year").set_index("calendar_year").reindex(years)
         t = td_df.drop_duplicates("calendar_year").set_index("calendar_year").reindex(years)
@@ -190,23 +139,19 @@ def build_indicator_frame(
         if "consumption_gwh" in g.columns:
             idx["consumption_gwh"] = pd.to_numeric(g["consumption_gwh"], errors="coerce")
 
-    # ── import dependence (primary supply, all sources) ─────────────────────
+    # import dependence (primary supply, all sources)
     if ps_df is not None and not ps_df.empty:
-        # min_count=1 matters: the record stops filling imports_toe after 2022
-        # (every row NULL), and a plain sum() turns an all-NULL year into a real
-        # 0 -- which then scores as "nothing imported, perfect security".
+        # min_count=1 matters: the record stops filling imports_toe after 2022 (every row
         p = (ps_df.groupby("calendar_year")[["supply_toe", "imports_toe"]]
              .sum(min_count=1)
              .rename(columns={"supply_toe": "domestic_toe"})
              .reset_index())
         p = p.drop_duplicates("calendar_year").set_index("calendar_year").reindex(years)
-        # Both halves have to be on the record for the share to mean anything:
-        # a year whose imports rows are absent gets a blank, not "0% imported,
-        # perfect security".
+        # Both halves have to be on the record for the share to mean anything: a year whose
         total_supply = p[["domestic_toe", "imports_toe"]].sum(axis=1, min_count=2)
         idx["import_dep_pct"] = _safe_div(p["imports_toe"], total_supply) * 100.0
 
-    # ── gas self-sufficiency ─────────────────────────────────────────────────
+    # gas self-sufficiency
     if gas_df is not None and not gas_df.empty:
         gz = gas_df.drop_duplicates("calendar_year").set_index("calendar_year").reindex(years)
         prod = pd.to_numeric(gz["production_bcf"], errors="coerce")
@@ -215,7 +160,7 @@ def build_indicator_frame(
         idx["gas_cons_bcf"] = cons
         idx["gas_ss_pct"] = (_safe_div(prod, cons) * 100.0).clip(0, 100)
 
-    # ── LNG price pressure (unit cost of marginal gas) ──────────────────────
+    # LNG price pressure (unit cost of marginal gas)
     if lng_df is not None and not lng_df.empty:
         l = lng_df.drop_duplicates("calendar_year").set_index("calendar_year").reindex(years)
         musd = pd.to_numeric(l["imports_value_musd"], errors="coerce")
@@ -225,7 +170,7 @@ def build_indicator_frame(
         idx["lng_usd_per_mmbtu"] = _safe_div(musd * 1e6, bcf * 1.036e6)
         idx["lng_unit_cost_musd_bcf"] = _safe_div(musd, bcf)
 
-    # ── CO2 intensity of the system + per-capita access ─────────────────────
+    # CO2 intensity of the system + per-capita access
     if econ_df is not None and not econ_df.empty:
         e = econ_df.drop_duplicates("calendar_year").set_index("calendar_year").reindex(years)
         co2_t = pd.to_numeric(e["co2_emissions_tonnes"], errors="coerce")
@@ -241,7 +186,7 @@ def build_indicator_frame(
         idx["coverage_pct"] = (_safe_div(idx["consumption_gwh"], idx["gen_total_gwh"])
                                * 100.0).clip(0, 100)
 
-    # ── component scores ─────────────────────────────────────────────────────
+    # component scores
     scores: Dict[str, Dict[str, pd.Series]] = {p: {} for p in PILLARS}
 
     scores["security"]["imp_dep"] = _score_lower_is_better(
@@ -257,11 +202,7 @@ def build_indicator_frame(
 
     scores["environment"]["re_share"] = _score_higher_is_better(
         _col(idx, "re_share_pct"), TARGET_RE_SHARE, 5.0)
-    # A carbon-intensity component was dropped here on purpose.  The warehouse
-    # holds national CO2 (all fuels, all sectors) but only electricity
-    # generation, so the ratio lands near 1,200-2,200 kg/MWh against a
-    # power-sector benchmark of 350 -- every year scored a flat 0 and pulled the
-    # Environmental pillar down by a third on a scope error, not on evidence.
+    # A carbon-intensity component was dropped here on purpose.
 
     scores["access"]["pc_elec"] = _score_higher_is_better(
         _col(idx, "pc_elec_kwh"), TARGET_PC_KWH, 100.0)
@@ -271,10 +212,7 @@ def build_indicator_frame(
     for pillar, comp_map in scores.items():
         frame = pd.DataFrame(comp_map, index=idx.index)
         wsum = frame.notna().sum(axis=1)
-        # A pillar is only reported for a year when every one of its components
-        # was reported for that year.  Averaging over the parts that happen to
-        # exist let 2024 print "Supply security 100" out of a single diversity
-        # number, with import dependence and gas self-sufficiency unreported.
+        # A pillar is only reported for a year when every one of its components was
         idx[f"score_{pillar}"] = frame.mean(axis=1).where(wsum == len(frame.columns))
         idx[f"{pillar}_n_components"] = wsum
         for c in frame.columns:
@@ -294,19 +232,10 @@ def _years(df: Optional[pd.DataFrame]) -> Sequence[int]:
     return [int(y) for y in df["calendar_year"].dropna().unique()]
 
 
-# ══════════════════════ 2. weighting + evaluation year ═══════════════════════
+# 2. weighting + evaluation year
 
 def apply_weights(ind_df: pd.DataFrame, weights: Dict[str, float]) -> pd.DataFrame:
-    """Attach the weighted composite score for one pillar-weighting scheme.
-
-    A year scores only when all four pillars were reported for that year.  Nothing
-    is carried forward: the earlier `.ffill()` let 2019-2024 print a composite
-    built on pillar scores from 2018, so the card's year and the number's year
-    disagreed -- the year label said 2024, the evidence said 2018.
-
-    The last honest reading is found by `snapshot_row`, which returns the row it
-    actually read, so the page can label the card with that year.
-    """
+    """Attach the weighted composite score for one pillar-weighting scheme."""
     if ind_df.empty:
         return ind_df
     out = ind_df.copy()
@@ -324,12 +253,7 @@ def apply_weights(ind_df: pd.DataFrame, weights: Dict[str, float]) -> pd.DataFra
 
 
 def pillar_last_seen(ind_df: pd.DataFrame, year: int) -> Dict[str, int]:
-    """The year each pillar's most recent score up to `year` actually came from.
-
-    Reporting years differ by pillar (each stops wherever its own sources stop), so
-    a "current" pillar score is often several years old and the page has to say
-    which year it is reading.
-    """
+    """The year each pillar's most recent score up to `year` actually came from."""
     out: Dict[str, int] = {}
     hist = ind_df[ind_df["calendar_year"] <= year]
     if hist.empty:
@@ -346,12 +270,7 @@ def pillar_last_seen(ind_df: pd.DataFrame, year: int) -> Dict[str, int]:
 
 
 def snapshot_row(ind_df: pd.DataFrame, year: int) -> pd.Series:
-    """Indicator values at the evaluation year.
-
-    If the requested year has no complete weighted score (sparse reporting
-    in the final years), the latest earlier year with a finite weighted
-    composite is returned instead.
-    """
+    """Indicator values at the evaluation year."""
     if ind_df.empty:
         return pd.Series(dtype=float)
     rows = ind_df[ind_df["calendar_year"] == year]
@@ -370,12 +289,7 @@ def snapshot_row(ind_df: pd.DataFrame, year: int) -> pd.Series:
 
 
 def latest_pillar_scores(ind_df: pd.DataFrame, year: int) -> Dict[str, float]:
-    """Last observed pillar score up to `year` per pillar (sparse reporting safe).
-
-    The warehouse does not report every component through the same final year
-    (e.g. T&D losses stop earlier than generation), so each pillar falls back
-    to its own most recent complete observation.
-    """
+    """Last observed pillar score up to `year` per pillar (sparse reporting safe)."""
     out: Dict[str, float] = {}
     hist = ind_df[ind_df["calendar_year"] <= year]
     if hist.empty:
@@ -393,10 +307,7 @@ def latest_pillar_scores(ind_df: pd.DataFrame, year: int) -> Dict[str, float]:
 
 def history_pair(ind_df: pd.DataFrame, col: str, year: int,
                  back: int = 10) -> tuple:
-    """Latest value of `col` up to `year`, plus the value `back` years earlier.
-
-    Returns (now, then, then_year); NaN-safe for sparse columns.
-    """
+    """Latest value of `col` up to `year`, plus the value `back` years earlier."""
     if col not in ind_df.columns:
         return (np.nan, np.nan, year - back)
     hist = ind_df[ind_df["calendar_year"] <= year][["calendar_year", col]].dropna()
@@ -411,7 +322,7 @@ def history_pair(ind_df: pd.DataFrame, col: str, year: int,
     return now, float(then_row[col]), int(then_row["calendar_year"])
 
 
-# ══════════════════════ 3. strategy portfolio optimiser ══════════════════════
+# 3. strategy portfolio optimiser
 
 def strategy_value_density(strategies: List[dict], weights: Dict[str, float]) -> pd.DataFrame:
     """Rank the strategy library by feasibility-discounted weighted impact per $."""
@@ -467,18 +378,11 @@ def select_optimal_package(strategies: List[dict], weights: Dict[str, float],
     }
 
 
-# ══════════════════════ 4. pathway projection to horizon ═════════════════════
+# 4. pathway projection to horizon
 
 def _pillar_base_and_slope(ind_df: pd.DataFrame, base_year: int,
                            window: int = 8) -> Dict[str, tuple]:
-    """Starting score and yearly drift per pillar, slope clamped for BAU.
-
-    The base is the pillar's own last reported score up to `base_year`, because
-    a pillar's record ends whenever its sources end (security trails economy and
-    environment).  The projection continues that number, and the page says which year it
-    came from -- the years between that last report and 2024 stay blank instead
-    of being drawn as a flat line.
-    """
+    """Starting score and yearly drift per pillar, slope clamped for BAU."""
     out = {}
     hist = ind_df[ind_df["calendar_year"] <= base_year]
     for p in PILLARS:
@@ -501,16 +405,7 @@ def _pillar_base_and_slope(ind_df: pd.DataFrame, base_year: int,
 def project_pathways(ind_df: pd.DataFrame, weights: Dict[str, float],
                      package: dict, base_year: int, horizon: int,
                      strategies: List[dict]) -> pd.DataFrame:
-    """Project pillar scores to `horizon` under three development pathways.
-
-    BAU                 -- last observed trend continues, no new strategy.
-    Announced Pledges   -- current-policy subset (feasibility >= 60) at half
-                          effect, mirroring stated-but-unfunded targets.
-    Optimal Package     -- the engine-selected strategies at full effect.
-
-    Strategy effect ramps in linearly over 3 years after each strategy's
-    lead time, so near-term years are not over-credited.
-    """
+    """Project pillar scores to `horizon` under three development pathways."""
     if ind_df.empty:
         return pd.DataFrame()
 
@@ -543,9 +438,7 @@ def project_pathways(ind_df: pd.DataFrame, weights: Dict[str, float],
         for p in PILLARS:
             base, slope = baselines[p]
             if y <= base_year:
-                # Reported years only.  A year whose pillar was not reported
-                # stays blank -- holding the last score flat through 2019-2024
-                # would draw an unreported year as if the record said it.
+                # Reported years only.
                 actual = _pillar_actual(ind_df, y, p)
                 rec[f"{p}_bau"] = (actual if actual is not None else np.nan)
                 rec[f"{p}_announced"] = rec[f"{p}_bau"]
@@ -582,7 +475,7 @@ def _pillar_actual(ind_df: pd.DataFrame, year: int, pillar: str) -> Optional[flo
     return None if pd.isna(v) else float(v)
 
 
-# ══════════════════════ 5. verdict synthesis ═════════════════════════════════
+# 5. verdict synthesis
 
 def build_verdict(ind_df: pd.DataFrame, weights: Dict[str, float], package: dict,
                   pathways: pd.DataFrame, base_year: int, horizon: int) -> dict:
@@ -614,16 +507,12 @@ def build_verdict(ind_df: pd.DataFrame, weights: Dict[str, float], package: dict
     }
 
 
-# ══════════════════════ 6. budget score curve (for Q8 V5) ═══════════════════
+# 6. budget score curve (for Q8 V5)
 
 def budget_score_curve(ind_df: pd.DataFrame, weights: Dict[str, float],
                        strategies: List[dict], base_year: int, horizon: int,
                        budgets: List[float]) -> pd.DataFrame:
-    """For each annual budget, what composite score does the optimal package
-    reach at the horizon?  Same engine (select_optimal_package +
-    project_pathways), just run once per budget.  The curve answers
-    "how much more does the next bn of spend actually buy?" — the shape
-    (steep then flat) shows where the money stops helping."""
+    """For each annual budget, what composite score does the optimal package."""
     rows = []
     for b in budgets:
         if b <= 0:

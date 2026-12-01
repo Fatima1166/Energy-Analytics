@@ -1,24 +1,4 @@
-"""scripts/verify_missing_year_blanks.py -- the "no bridge" gate.
-
-Two independent checks that together enforce the Missing-Years rule the deck is
-built on:
-
-  A. Static fill gate.  No engine or chart may carry a value forward, interpolate
-     a gap or zero-fill a reading with `.fillna(0...)`, `.ffill()`, `.bfill()` or
-     `.interpolate(`.  A handful of sites are on a reviewed allow-list because
-     they are *not* display fills: model drivers that only assume a rate for the
-     projection window (>= 2025), text-label merges, and guards that turn a
-     non-positive cell into NaN.  Anything new on the floor that is not on that
-     list fails the gate, so a bridge cannot be re-introduced quietly.
-
-  B. Projection boundary.  Every row an engine marks as modelled rather than
-     actually reported must fall strictly after HISTORY_END (2024).  A projected
-     figure never occupies a year inside the reported window.
-
-Usage (from the project root, with MySQL up):
-
-    .venv\\Scripts\\python.exe scripts\\verify_missing_year_blanks.py
-"""
+"""the "no bridge" gate."""
 
 from __future__ import annotations
 
@@ -40,7 +20,7 @@ for _stream in (sys.stdout, sys.stderr):
 # HISTORY_END is the last calendar year the record can actually report.
 from core.resource_allocation import HISTORY_END  # noqa: E402
 
-# ── A. Static fill gate ──────────────────────────────────────────────────────
+# A. Static fill gate
 BRIDGE = re.compile(r"\.fillna\(|\.ffill\(|\.bfill\(|\.interpolate\(|\.pad\(")
 
 # (relative file, a substring that identifies the reviewed line, why it is safe)
@@ -103,7 +83,7 @@ def check_fill_gate() -> int:
     return offenders
 
 
-# ── B. Projection boundary ───────────────────────────────────────────────────
+# B. Projection boundary
 def check_projection_boundary() -> int:
     import mysql.connector
     import pandas as pd
@@ -134,9 +114,7 @@ def check_projection_boundary() -> int:
     offenders = 0
     for scenario in ("Conservative", "Base", "Accelerated"):
         proj = project_renewable(re_df, scenario=scenario, end_year=2035)
-        # "Projected" rows are the model's own; "Missing" rows are in-window
-        # history years that simply had no reading, which is the blank case we
-        # WANT -- only a genuine projection may not occupy a year <= 2024.
+        # "Projected" rows are the model's own
         modelled = proj[proj["data_type"] == "Projected"]
         if modelled.empty:
             print(f"  [{scenario:12s}] no projected rows")

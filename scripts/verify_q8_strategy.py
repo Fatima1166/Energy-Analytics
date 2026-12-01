@@ -1,10 +1,4 @@
-"""
-scripts/verify_q8_strategy.py -- standalone audit of the Q8 sustainability
-engine against the live MySQL warehouse (no Streamlit rendering).
-
-Run:  .venv\\Scripts\\python.exe scripts\\verify_q8_strategy.py
-Exits non-zero if any structural invariant fails.
-"""
+"""standalone audit of the Q8 sustainability engine against the live MySQL warehouse (no."""
 
 from __future__ import annotations
 
@@ -72,8 +66,7 @@ def main() -> int:
     check("weighted composite present", len(comp) > 0,
           f"n={len(comp)}, latest={comp.iloc[-1]:.1f}")
 
-    # -- the two rules that keep the headline number trustworthy --
-    # 1. a year that reported nothing must not be read as a year of zero imports
+    # the two rules that keep the headline number trustworthy 1.
     if "import_dep_pct" in ind.columns and "sc_security_imp_dep" in ind.columns:
         blind = ind[ind["import_dep_pct"].isna()]
         leaked = int(pd.to_numeric(blind["sc_security_imp_dep"],
@@ -81,9 +74,7 @@ def main() -> int:
         check("unreported imports score nothing", leaked == 0 and not blind.empty,
               f"{len(blind)} year-rows without import figures ({blind['calendar_year'].min()}"
               f"-{blind['calendar_year'].max()}), {leaked} scored anyway")
-    # 2. the index is only read once every pillar has appeared at least once; a
-    #    pillar carrying its last value forward is allowed, a pillar that never
-    #    existed is not (that is what used to lift the index as coverage decayed)
+    # 2. the index is only read once every pillar has appeared at least once
     scored = ind_w[ind_w["score_weighted"].notna()]
     ready = max(int(ind_w.loc[ind_w[f"score_{p}"].notna(), "calendar_year"].min())
                 for p in PILLARS)
@@ -94,7 +85,7 @@ def main() -> int:
           f"{scored['calendar_year'].min()}-{scored['calendar_year'].max()}, "
           f"{len(early)} scored too early")
 
-    # ---- optimiser ----
+    # optimiser
     ranked = strategy_value_density(STRATEGY_LIBRARY, weights)
     check("ranking densest-first",
           bool((ranked["density"].diff().dropna() <= 1e-9).all()),
@@ -108,17 +99,14 @@ def main() -> int:
     check("package non-empty", len(pkg["chosen"]) > 0,
           ", ".join(c["short"] for c in pkg["chosen"][:4]) + " ...")
 
-    # ---- pathways ----
+    # pathways
     eval_year, horizon = 2024, 2035
     paths = project_pathways(ind_w, weights, pkg, eval_year, horizon,
                              STRATEGY_LIBRARY)
     check("pathways cover to horizon",
           not paths.empty and int(paths["calendar_year"].max()) >= horizon)
     hor = paths[paths["calendar_year"] == horizon].iloc[0]
-    # Only the projected years (2025+) must be a well-formed finite score.  The
-    # reported part of the pathway is deliberately blank for any year that did
-    # not report all four pillars, so requiring those to be finite would demand
-    # the very carry-forward the no-bridge rule removes.
+    # Only the projected years (2025+) must be a well-formed finite score.
     proj_rows = paths[~paths["is_actual"]]
     for col in ("composite_bau", "composite_announced", "composite_optimal"):
         s = pd.to_numeric(proj_rows[col], errors="coerce")
@@ -140,10 +128,7 @@ def main() -> int:
           f"{verdict.get('index_optimal', float('nan')):.1f} "
           f"(BAU {verdict.get('index_bau', float('nan')):.1f}), "
           f"gain {verdict.get('gap_vs_bau', float('nan')):+.1f} pts")
-    # The K1 card and the pathway chart must tell the same story about the same
-    # year.  The card wears the latest year that had a full weighted score (the
-    # no-bridge rule leaves the evaluation year blank when a pillar is missing),
-    # so the chart point to compare against is that same year, not eval_year.
+    # The K1 card and the pathway chart must tell the same story about the same year.
     snap = snapshot_row(ind_w, eval_year)
     snap_year = int(snap["calendar_year"])
     chart_rows = paths[paths["calendar_year"] == snap_year]

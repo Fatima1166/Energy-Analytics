@@ -1,14 +1,4 @@
-"""
-dashboards/q8_sustainable_strategy/config.py -- constants and the strategy
-library for Question 8 ("What optimal strategy may be opted to make energy
-development sustainable?").
-
-All analytics live in core/sustainability_engine.py; this file only declares
-tunables and the catalogue of candidate strategies the optimiser picks from.
-
-Every label here is written the way someone would say it out loud: the short
-name goes on the charts, the full name goes in the funded-measures table.
-"""
+"""constants and the strategy library for Question 8 ("What optimal strategy may be opted."""
 
 DASHBOARD_TITLE = "Sustainable Energy Strategy -- Optimal Development Pathway"
 DEFAULT_HORIZON = 2035
@@ -28,9 +18,7 @@ PILLAR_WORDS = {
     "access":      "Access",
 }
 
-# What counts most -- one pick instead of four weight sliders.  The four
-# numbers are the weights on Supply security / Affordability / Clean power /
-# Access; they are listed in the module README, not printed on the sidebar.
+# What counts most -- one pick instead of four weight sliders.
 PRIORITY_PRESETS = {
     "Balanced (planner's default)":       (30.0, 25.0, 25.0, 20.0),
     "Clean power counts most":            (20.0, 20.0, 45.0, 15.0),
@@ -49,10 +37,7 @@ def preset_weights(preset: str) -> dict:
             "environment": env / total, "access": acc / total}
 
 
-# ══════════════════════ strategy library ══════════════════════════════════
-# pillar_impacts are score points (0-100 scale) a fully-implemented strategy
-# adds to each pillar at the horizon; cost_bn_per_year is annual spend in
-# constant USD billions; feasibility is the analyst's delivery-confidence 0-100.
+# strategy library pillar_impacts are score points (0-100 scale) a fully-implemented strategy adds to each pillar at the horizon
 STRATEGY_LIBRARY = [
     {
         "id": "solar_wind", "name": "Utility-scale solar and wind farms",
@@ -160,7 +145,7 @@ STRATEGY_LIBRARY = [
     },
 ]
 
-# ══════════════════════ palette ══════════════════════
+# palette
 GREEN = "#10B981"
 BLUE = "#00A6FB"
 AMBER = "#F59E0B"

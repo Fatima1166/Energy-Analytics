@@ -1,8 +1,4 @@
-"""scripts/verify_q9_bottlenecks.py -- headless check of the Q9 bottleneck engine + charts.
-
-Pulls the real query frames from MySQL, runs core.operational_bottlenecks
-end-to-end and builds every visual from dashboards.q9_operational_bottlenecks.charts.
-"""
+"""headless check of the Q9 bottleneck engine + charts."""
 
 import os
 import sys

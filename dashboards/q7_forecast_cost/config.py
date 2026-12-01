@@ -1,14 +1,8 @@
 # Configuration for the Forecasted Producer Cost dashboard (Question 7).
-#
-# Question 7 asks what electricity bought from power producers will cost, so this
-# file holds only what that answer needs: the build-out cases said in plain words,
-# the technologies the page actually draws, and the palette.  The cost maths lives
-# in core/cost_forecast.py.
 
 from core.cost_forecast import COST_TECHS
 
-# The three build-out cases the engine prices.  Total generation is the same in
-# every case -- only the mix differs -- so these say which mix is being bought.
+# The three build-out cases the engine prices.
 CASE_WORDS = {
     "Minimum RE": "Little clean power",
     "Reference": "The planned build-out",
@@ -17,10 +11,7 @@ CASE_WORDS = {
 
 DEFAULT_CASE = "Reference"
 
-# Technologies shown.  "Other RE" is left out on purpose: the reported record
-# holds no generation for it in any year (fact_renewable_energy
-# .gen_other_renewables_gwh is empty), so drawing it only adds a legend entry and
-# a bar that are always zero.
+# Technologies shown.
 TECHS_SHOWN = [t for t in COST_TECHS if t != "Other RE"]
 
 # Palette matched to the platform design system

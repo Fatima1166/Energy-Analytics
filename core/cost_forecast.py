@@ -1,27 +1,4 @@
-"""
-core/cost_forecast.py -- question 7: "What is the forecasted cost of energy power producers?"
-
-The analysis engine behind the Forecasted Power Producer Cost dashboard
-(1999-2035).  Electricity is bought from power producers (IPPs / GENCOs)
-through per-technology purchase contracts, so the total cost of energy from
-power producers is decomposed as:
-
-    cost_year = Σ  generation(technology, year) × unit purchase cost(technology, year)
-
-1. Historical reported generation by technology (GWh) is multiplied by a
-   calibrated implied unit-purchase-cost table (US$/MWh, anchored on 2024) to
-   produce the reported-era producer cost.
-2. Future cost is projected under three deployment scenarios mirroring the
-   GCIS-style question:  "Minimum RE", "Reference" and "RE 50%".
-3. Renewable unit costs follow a learning curve (declining), thermal fuels
-   follow an escalation rate chosen by the analyst.
-4. Cumulative cost avoidance of the RE 50% path vs the Minimum RE path and
-   fuel-price sensitivity bands quantify the answer to the question.
-
-Pure functions: does not interact directly with Streamlit or MySQL.
-All monetary values are in constant-USD base units; conversion to bn / mn is
-handled at render time by core.units (domain: "cost").
-"""
+"""question 7: "What is the forecasted cost of energy power producers?"."""
 
 from __future__ import annotations
 
@@ -45,7 +22,7 @@ from core.supply_forecast import (
     scenario_supply_growth,
 )
 
-# ══════════════════════════════ constants ═══════════════════════════════════
+# constants
 
 COST_TECHS = ["Hydro", "Solar", "Wind", "Other RE", "Nuclear", "Coal", "Gas"]
 
@@ -70,8 +47,7 @@ TECH_COLORS = {
     "Gas": "#F97316",
 }
 
-# Implied average purchase cost paid to power producers, anchored on 2024
-# (US$/MWh, includes energy + capacity / fixed-O&M recovery in the tariff).
+# Implied average purchase cost paid to power producers, anchored on 2024 (US$/MWh
 UNIT_COST_2024: Dict[str, float] = {
     "Hydro": 32.0,
     "Solar": 38.0,
@@ -82,9 +58,7 @@ UNIT_COST_2024: Dict[str, float] = {
     "Gas": 75.0,
 }
 
-# Annual cost drift per technology.  Renewables learn downwards; firm clean
-# plant drifts with general O&M inflation.  Thermal entries are None: their
-# cost is linked to the analyst's fuel-price escalation setting instead.
+# Annual cost drift per technology.
 UNIT_TREND: Dict[str, Optional[float]] = {
     "Hydro": 0.015,
     "Solar": -0.040,
@@ -96,7 +70,6 @@ UNIT_TREND: Dict[str, Optional[float]] = {
 }
 
 # Sensitivity of each thermal technology's purchase price to the fuel-price
-# escalation assumption (Gas / RLNG contracts are the more exposed one).
 FUEL_PASSTHROUGH = {"Coal": 1.00, "Gas": 1.15}
 
 MIN_UNIT_COST = 15.0  # floor, US$/MWh, keeps back-casting physically sane
@@ -106,9 +79,9 @@ DEFAULT_SPREAD_PP = 2.0
 
 COST_SCENARIO_ORDER = ["Minimum RE", "Reference", "RE 50%"]
 COST_SCENARIO_COLORS = {
-    "Minimum RE": "#EF4444",   # red    -- thermal-heavy, highest system cost
-    "Reference": "#00A6FB",    # blue   -- IGCEP-style reference build-out
-    "RE 50%": "#10B981",       # green  -- aggressive renewable deployment
+    "Minimum RE": "#EF4444",   # red -- thermal-heavy, highest system cost
+    "Reference": "#00A6FB",    # blue -- IGCEP-style reference build-out
+    "RE 50%": "#10B981",       # green -- aggressive renewable deployment
 }
 COST_SCENARIO_BADGES = {
     "Minimum RE": "stalled RE uptake, thermal-heavy import exposure",
@@ -116,9 +89,7 @@ COST_SCENARIO_BADGES = {
     "RE 50%": "50% renewable share by the horizon year",
 }
 
-# Deployment scenario knobs.  Total generation is identical across scenarios
-# (same demand serves every case) -- only the mix, and hence the producer
-# cost bill, differs, exactly as in the question's framing.
+# Deployment scenario knobs.
 COST_SCENARIO_PARAMS: Dict[str, dict] = {
     "Minimum RE": {
         "re_target_pct": None,      # None -> grow from 2024 share by re_gain_pp
@@ -149,7 +120,7 @@ TECH_TO_SCENARIO = {
 }
 
 
-# ═════════════════════════ small numeric helpers ════════════════════════════
+# small numeric helpers
 
 def _num(value, default: float = 0.0) -> float:
     try:
@@ -180,7 +151,7 @@ def _metrics(actual, predicted) -> dict:
     }
 
 
-# ═════════════════════════ unit cost curves ═════════════════════════════════
+# unit cost curves
 
 def unit_cost(tech: str, year: int, fuel_infl_pct: float,
               anchor_year: int = HISTORY_END) -> float:
@@ -207,7 +178,7 @@ def unit_cost_table(years: Sequence[int], fuel_infl_pct: float) -> pd.DataFrame:
     return pd.DataFrame({"calendar_year": [int(y) for y in years], **rows})
 
 
-# ═════════════════════════ cost history ═════════════════════════════════════
+# cost history
 
 def build_cost_history(hist: pd.DataFrame, fuel_infl_pct: float) -> pd.DataFrame:
     """Per-year reported generation × implied unit costs -> producer cost bill."""
@@ -225,9 +196,7 @@ def build_cost_history(hist: pd.DataFrame, fuel_infl_pct: float) -> pd.DataFrame
             else pd.Series(float("nan"), index=frame.index)
 
     def _sum_strict(cols):
-        """Sum only the sources the record reports at all, keeping a year that
-        leaves one of them blank without a total instead of counting the
-        absence as a zero."""
+        """Sum only the sources the record reports at all, keeping a year that."""
         cols = [c for c in cols if h[c].notna().any()]
         return h[cols].sum(axis=1, min_count=len(cols)) if cols else np.nan
 
@@ -266,7 +235,7 @@ def build_cost_history(hist: pd.DataFrame, fuel_infl_pct: float) -> pd.DataFrame
     return h[keep].reset_index(drop=True)
 
 
-# ═════════════════════════ scenario mix & cost paths ════════════════════════
+# scenario mix & cost paths
 
 def _baseline_mix(hist_cost: pd.DataFrame) -> dict:
     """2024 shares that every deployment scenario branches from."""
@@ -290,10 +259,7 @@ def project_cost_scenarios(
     horizon: int,
     fuel_infl_pct: float,
 ) -> pd.DataFrame:
-    """
-    For each deployment scenario, project the generation mix on the SAME total
-    generation path, price every technology and return per-year cost frames.
-    """
+    """For each deployment scenario, project the generation mix on the SAME total."""
     base = _baseline_mix(hist_cost)
     start_year = base["year"]
     span = max(1, horizon - start_year)
@@ -318,10 +284,7 @@ def project_cost_scenarios(
             re_gwh = tot * re_share
             sw_gwh = re_gwh * sw_weight
             rest_gwh = re_gwh - sw_gwh
-            # Distribute solar+wind in 2024 proportion.  The remaining clean
-            # share goes to hydro: the reported record holds no generation for
-            # "Other RE" in any year (gen_other_renewables_gwh is empty), so the
-            # forecast does not invent a priced slice for it.
+            # Distribute solar+wind in 2024 proportion.
             sol24 = _num(hist_cost.iloc[-1]["gen_solar_gwh"])
             wnd24 = _num(hist_cost.iloc[-1]["gen_wind_gwh"])
             sol_w = sol24 / (sol24 + wnd24) if (sol24 + wnd24) > 0 else 0.5
@@ -359,7 +322,7 @@ def project_cost_scenarios(
     return pd.DataFrame(rows)
 
 
-# ═════════════════════════ cost avoidance & sensitivity ═════════════════════
+# cost avoidance & sensitivity
 
 def avoided_cost(fc: pd.DataFrame, horizon: int) -> pd.DataFrame:
     """Annual + cumulative producer-cost difference between the two bookends."""
@@ -402,18 +365,13 @@ def fuel_price_sensitivity(
     return out.sort_values("calendar_year").reset_index(drop=True)
 
 
-# ═════════════════════════ model backtest ═══════════════════════════════════
+# model backtest
 
 def backtest_cost_model(hist_cost: pd.DataFrame,
                         calib_start: int = DEFAULT_CALIB_START,
                         train_end: int = 2020,
                         test_end: int = HISTORY_END) -> dict:
-    """
-    Hold-out validation of the cost model: fit GDP-elasticity and trend growth
-    on the cost bill <= train_end, predict 2021-2024, compare with the priced
-    actuals.  (Generation mix, unit-cost anchors and the GDP driver chain are
-    all frozen at the training cut.)
-    """
+    """Hold-out validation of the cost model: fit GDP-elasticity and trend growth."""
     train = hist_cost[hist_cost["calendar_year"] <= train_end]
     test = hist_cost[(hist_cost["calendar_year"] > train_end)
                      & (hist_cost["calendar_year"] <= test_end)]
@@ -448,7 +406,7 @@ def backtest_cost_model(hist_cost: pd.DataFrame,
     return {"train_end": train_end, "table": table, "paths": paths}
 
 
-# ═════════════════════════ master data builder ══════════════════════════════
+# master data builder
 
 def build_cost_dashboard_data(
     re_df: pd.DataFrame,

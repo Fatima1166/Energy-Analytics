@@ -1,17 +1,9 @@
-"""
-Energy Parameter Relationships dashboard (Question 1).
-
-Presentation layer only -- pairwise correlations and the rolling-stability
-line are computed in core/parameter_relationships.py.
-
-Kept intentionally minimal: this dashboard answers how the tracked energy /
-economic / emissions parameters relate to one another -- the correlation
-matrix, the ranked links, the distribution, and the pair / rolling views.
-"""
+"""Energy Parameter Relationships dashboard (Question 1)."""
 
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import streamlit as st
 
 from config.database import run_query
@@ -36,6 +28,7 @@ from core.queries import (
 )
 from core.unit_slicer import get_units
 from core.units import display_factor
+from core.reporting import record_chart, record_filters, record_kpi, record_table
 from core.year_filter import get_year_filter
 
 from .charts import (
@@ -53,7 +46,6 @@ MIN_SPAN = 8                       # shortest period the sidebar allows (engine 
 YEAR_MIN, YEAR_MAX = 1999, HISTORY_END
 
 # Compact KPI skin -- slim header strip so cards never tower over the charts.
-# The 148px box still clears the 23px headline value used on Q4-Q8 by ~15px.
 _COMPACT_CSS = """
 <style>
 .kpi-balance.kpi-compact {
@@ -83,7 +75,7 @@ def _unit_for(family: str, stored: str) -> tuple:
     return (unit or stored), display_factor(family, unit) if unit else 1.0
 
 
-# --- Sidebar controls ---
+# Sidebar controls
 
 def _enforce_min_span() -> None:
     lo, hi = st.session_state["q1_period"]
@@ -97,12 +89,7 @@ def _enforce_min_span() -> None:
 
 
 def sidebar() -> None:
-    """Called by app.py before the global unit slicer.
-
-    One control only -- the analysis period, as a two-handle range slider.
-    Everything else is automatic: the pair to inspect is the strongest link in
-    the matrix, and the rolling window adapts to the chosen span.
-    """
+    """Called by app.py before the global unit slicer."""
     st.sidebar.markdown('<div class="dsh-side-title">Analysis Period</div>',
                         unsafe_allow_html=True)
 
@@ -131,7 +118,7 @@ def sidebar() -> None:
     st.sidebar.divider()
 
 
-# --- KPI Card UI ---
+# KPI Card UI
 
 def _kpi_card(code: str, title: str, value: str, unit: str, rows: list,
               accent: str = "#00A6FB", icon_name: str = "data",
@@ -175,22 +162,16 @@ def _kpi_card(code: str, title: str, value: str, unit: str, rows: list,
 """
 
 
-# --- Main Dashboard Render ---
+# Main Dashboard Render
 
 def render() -> None:
-    """Renders the Parameter Relationships dashboard.
-
-    Focus: how the tracked parameters relate. The page shows the correlation
-    view of history -- matrix, top pairs, distribution, pair explorer and the
-    rolling stability line -- and ends with a short conclusion.
-    """
+    """Renders the Parameter Relationships dashboard."""
     st.markdown(_COMPACT_CSS, unsafe_allow_html=True)
 
     flt = st.session_state.get(FILTERS_KEY, {})
     period = flt.get("period", DEFAULT_PERIOD)
     span = int(period[1]) - int(period[0]) + 1
-    # Keep the rolling window inside the selected period: half the span,
-    # clamped to 4..default so the stability line always has enough points.
+    # Keep the rolling window inside the selected period: half the span, clamped
     roll_window = int(np.clip(span // 2, 4, DEFAULT_ROLL_WINDOW))
 
     data = build_relationship_data(
@@ -210,9 +191,7 @@ def render() -> None:
     strongest = data["strongest"]
     y0, y1 = data["period"]
 
-    # The pair explorer & rolling charts follow the strongest link automatically
-    # -- no manual pair selection anywhere on the page. Only the two per-pair
-    # views are recomputed; the matrix and frame are reused as-is.
+    # The pair explorer & rolling charts follow the strongest link automatically no manual pair selection anywhere on the page. Only the two per-pair views are recomputed
     if strongest:
         pair_x, pair_y = strongest[0], strongest[1]
     else:
@@ -222,15 +201,14 @@ def render() -> None:
     data["fit"] = fit
     data["rolling"] = roll
 
-    # ---- KPI strip: two headline correlation stats ----
+    # KPI strip: two headline correlation stats
     n_params = int(corr.notna().any(axis=1).sum()) if corr is not None else 0
     strong_links = 0
     if corr is not None and not corr.empty:
         tri = corr.where(~np.eye(len(corr), dtype=bool))
         strong_links = int((tri.abs() >= 0.7).sum().sum() // 2)
 
-    # Cards take three of the four slices, so each card is about a quarter
-    # of the page width and the strip still ends with a small breathing gap.
+    # Cards take three of the four slices, so each card is about a quarter of the page
     kpi_cols = st.columns([1, 1, 1, 0.4])
 
     with kpi_cols[0]:
@@ -316,15 +294,16 @@ def render() -> None:
 
     st.markdown("<div style='height: 18px;'></div>", unsafe_allow_html=True)
 
-    # ---- Row 1: correlation heat-map (full width) ----
+    # Row 1: correlation heat-map (full width)
     with st.columns(1)[0]:
         st.markdown(section_title("The Relationship Web — Correlation Matrix",
                                   "data", "Objective 1"), unsafe_allow_html=True)
         st.caption("Green cells grow together, red cells move apart, blank cells have no data.")
         fig1 = visual1_corr_heatmap(corr, [_LABELS[k] for k in corr.index])
+        record_chart("Correlation Matrix", fig1, f"Pairwise Pearson correlations ({y0}-{y1})")
         st.plotly_chart(fig1, use_container_width=True, config=_CHART_CONFIG)
 
-    # ---- Row 2: reading the web (ranking + distribution) ----
+    # Row 2: reading the web (ranking + distribution)
     w1, w2 = st.columns(2)
 
     with w1:
@@ -332,6 +311,7 @@ def render() -> None:
                                   "insights", "Objective 1"), unsafe_allow_html=True)
         st.caption("The 12 strongest links, ranked. Green = move together, red = move apart.")
         fig7 = visual7_top_pairs(data["pairs"], _LABELS, n=12)
+        record_chart("Top Relationship Ranking", fig7, "The 12 strongest links ranked by |r|")
         st.plotly_chart(fig7, use_container_width=True, config=_CHART_CONFIG)
 
     with w2:
@@ -339,9 +319,10 @@ def render() -> None:
                                   "overview", "Objective 1"), unsafe_allow_html=True)
         st.caption("Tall bars at the ends = system closely linked; tall bars in the middle = mostly unrelated.")
         fig8 = visual8_corr_distribution(data["pairs"])
+        record_chart("Correlation Distribution", fig8, "Distribution of pairwise Pearson correlations")
         st.plotly_chart(fig8, use_container_width=True, config=_CHART_CONFIG)
 
-    # ---- Row 3: pair explorer + rolling stability ----
+    # Row 3: pair explorer + rolling stability
     p1, p2 = st.columns(2)
 
     with p1:
@@ -352,6 +333,7 @@ def render() -> None:
         st.caption("Each dot is one year. The dashed line shows the trend — tighter dots mean a stronger link.")
         fig2 = visual2_pair_scatter(fit, _LABELS[pair_x], _LABELS[pair_y],
                                     xu, yu, xf, yf)
+        record_chart(f"Pair Explorer - {_LABELS[pair_x]} vs {_LABELS[pair_y]}", fig2, f"Linear fit ({xu} vs {yu})")
         st.plotly_chart(fig2, use_container_width=True, config=_CHART_CONFIG)
 
     with p2:
@@ -361,9 +343,10 @@ def render() -> None:
         fig3 = visual3_rolling_corr(roll,
                                     f"{_LABELS[pair_x]} × {_LABELS[pair_y]}",
                                     roll_window)
+        record_chart("Rolling Correlation Stability", fig3, f"{roll_window}-year rolling Pearson r")
         st.plotly_chart(fig3, use_container_width=True, config=_CHART_CONFIG)
 
-    # ---- Bottom line ----
+    # Bottom line
     if strongest:
         _a, _b, _r = strongest
         _how = ("when one goes up, the other goes up too" if _r > 0
@@ -379,3 +362,35 @@ def render() -> None:
              f"{n_params} parameters compared.")
     st.markdown(conclusion_card([line1, line2, line3]),
                 unsafe_allow_html=True)
+
+    # Record filters, KPIs, and unit-converted export datasets
+    record_filters({"Analysis Period": f"{y0}-{y1}", "Rolling Window": f"{roll_window} yr"})
+    record_kpi(f"Parameters Analysed ({y0}-{y1})", f"{n_params}", "parameters", f"Strong |r|>=0.7: {strong_links}")
+    if strongest:
+        record_kpi("Strongest Relationship", f"{strongest[2]:+.2f}", "Pearson r", f"{_LABELS[strongest[0]]} vs {_LABELS[strongest[1]]}")
+    if data.get("pairs") is not None and not data["pairs"].empty:
+        _w = data["pairs"].iloc[-1]
+        record_kpi("Weakest Relationship", f"{float(_w['r']):+.2f}", "Pearson r", f"{_LABELS[_w['param_a']]} vs {_LABELS[_w['param_b']]}")
+
+    if data.get("pairs") is not None and not data["pairs"].empty:
+        pairs_exp = data["pairs"].copy()
+        pairs_exp["Parameter A"] = pairs_exp["param_a"].map(_LABELS)
+        pairs_exp["Parameter B"] = pairs_exp["param_b"].map(_LABELS)
+        cols_keep = [c for c in ["Parameter A", "Parameter B", "r", "abs_r", "n_obs", "p_value"] if c in pairs_exp.columns]
+        record_table("Pairwise Correlations", pairs_exp[cols_keep] if cols_keep else pairs_exp)
+
+    if data.get("frame") is not None and not data["frame"].empty:
+        frm = data["frame"].copy()
+        frm = frm[(frm["calendar_year"] >= y0) & (frm["calendar_year"] <= y1)]
+        exp_frm = pd.DataFrame({"Year": frm["calendar_year"]})
+        for key, meta in PARAMETERS.items():
+            if key in frm.columns:
+                u_lbl, u_fac = _unit_for(meta["family"], meta["unit"])
+                exp_frm[f"{meta['label']} ({u_lbl})"] = frm[key] * u_fac
+        record_table("Parameter Time Series", exp_frm)
+
+    if corr is not None and not corr.empty:
+        corr_exp = corr.copy()
+        corr_exp.index = [_LABELS.get(k, k) for k in corr_exp.index]
+        corr_exp.columns = [_LABELS.get(k, k) for k in corr_exp.columns]
+        record_table("Correlation Matrix", corr_exp.reset_index().rename(columns={"index": "Parameter"}))

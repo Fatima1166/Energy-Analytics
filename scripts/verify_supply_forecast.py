@@ -1,12 +1,4 @@
-"""
-scripts/verify_supply_forecast.py -- run the Q5 Supply analysis engine against MySQL.
-
-Standalone verification and audit trail for Question 5:
-"What is forecasted energy supply?"
-
-Usage:
-    .venv\\Scripts\\python.exe scripts\\verify_supply_forecast.py
-"""
+"""run the Q5 Supply analysis engine against MySQL."""
 
 from __future__ import annotations
 

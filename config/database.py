@@ -1,23 +1,4 @@
-"""
-Data access layer for the dashboards.
-
-Two backends, same public interface (``get_connection`` / ``run_query``):
-
-* **SQLite** (``energy.db`` committed at the repo root) -- used on free hosting
-  like Streamlit Community Cloud, which has no database server and a read-only
-  filesystem.  This is the default whenever ``energy.db`` is present.
-* **MySQL** -- the original local (XAMPP) backend, still used for development.
-  Force it with ``DB_BACKEND=mysql``.
-
-The SQLite connection is wrapped in a thin adapter that mimics the small slice
-of the mysql-connector API the app relies on -- ``ping(reconnect=...)``,
-``cursor(dictionary=True)`` and ``%s`` placeholders -- so ``core.auth`` and the
-other modules keep working unchanged.
-
-Every query is cached for 10 minutes, so the retry logic below matters: a
-failed query inside a cached call would otherwise surface as a blank chart
-rather than a message.
-"""
+"""Data access layer for the dashboards."""
 
 import os
 import sqlite3
@@ -32,9 +13,6 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # pandas emits a UserWarning for every read_sql() call made with a raw DBAPI2
-# connection ("only supports SQLAlchemy connectable...").  The queries work
-# fine, so suppress just that one warning -- otherwise it floods the Streamlit
-# console on every cache miss and buries real errors.
 warnings.filterwarnings(
     "ignore",
     message=".*only supports SQLAlchemy connectable.*",
@@ -44,8 +22,7 @@ warnings.filterwarnings(
 ROOT = Path(__file__).resolve().parent.parent
 SQLITE_PATH = ROOT / "energy.db"
 
-# Backend selection: explicit DB_BACKEND wins; otherwise SQLite if the file is
-# there, else MySQL.
+# Backend selection: explicit DB_BACKEND wins
 BACKEND = os.getenv("DB_BACKEND", "").strip().lower()
 if BACKEND not in ("sqlite", "mysql"):
     BACKEND = "sqlite" if SQLITE_PATH.exists() else "mysql"
@@ -67,9 +44,7 @@ def _db_config():
     )
 
 
-# ---------------------------------------------------------------------------
 # SQLite adapter -- exposes just enough of the mysql-connector surface
-# ---------------------------------------------------------------------------
 class _SQLiteCursor:
     def __init__(self, cur, dictionary):
         self._cur = cur
@@ -104,8 +79,7 @@ class _SQLiteConnection:
     """Wraps a sqlite3 connection so it looks like a mysql-connector one."""
 
     def __init__(self, path):
-        # check_same_thread=False: Streamlit runs widget callbacks on several
-        # threads; the connection is only ever used for read queries.
+        # check_same_thread=False: Streamlit runs widget callbacks on several threads
         self.raw = sqlite3.connect(str(path), check_same_thread=False)
 
     def ping(self, *args, **kwargs):
@@ -158,12 +132,7 @@ else:
 
 @st.cache_data(ttl=600)
 def run_query(query: str) -> pd.DataFrame:
-    """Run one SQL query and return a DataFrame.
-
-    Retries once on a dropped connection.  Any other failure is re-raised as
-    QueryError so the calling page can show a useful message instead of
-    rendering empty charts.
-    """
+    """Run one SQL query and return a DataFrame."""
     try:
         return pd.read_sql(query, _pandas_conn(_live_connection()))
     except _RETRY_ERRORS:

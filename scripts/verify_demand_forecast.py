@@ -1,15 +1,4 @@
-"""
-scripts/verify_demand_forecast.py -- run the Q4 analysis engine against MySQL.
-
-Standalone smoke test / audit trail for the Forecasted Energy Demand dashboard.
-It calls exactly the same pipeline the page calls and prints the numbers the
-dashboard will show, so the figures in a report can be reproduced without
-opening the browser.
-
-Usage (from the project root):
-
-    .venv\\Scripts\\python.exe scripts\\verify_demand_forecast.py
-"""
+"""run the Q4 analysis engine against MySQL."""
 
 from __future__ import annotations
 

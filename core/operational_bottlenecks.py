@@ -1,33 +1,4 @@
-"""
-core/operational_bottlenecks.py -- analytical engine for Q9.
-
-Q9: What are the operational bottlenecks in fossil and renewable energy supplies?
-
-An *operational bottleneck* is any constraint that stops installed energy
-capability from becoming delivered energy.  This engine turns the raw warehouse
-frames into two things:
-
-  1. build_bottleneck_frame()  -- a tidy per-year frame of utilisation, supply
-     and loss metrics (everything in database base units: MW, GWh, TOE, BCF).
-
-  2. score_bottlenecks()       -- a ranked scorecard that expresses each
-     bottleneck as a 0-100 *severity* (higher = more binding), tagged fossil /
-     renewable / delivery, so the dashboard can answer "where is the choke point"
-     directly.
-
-Design rules
-------------
-* Pure pandas / numpy -- no Streamlit, no presentation.  Testable headless via
-  scripts/verify_q9_bottlenecks.py.
-* Direction-aware severity -- low capacity factor and high import dependence are
-  both "bad", but they are normalised on their own reference bands, never a
-  hard-coded 0-100 assumption.
-* Honest gaps -- a missing denominator yields NaN, never a silent 0.
-* One reference year -- the scorecard is evaluated at a single `base_year` so the
-  ranking is internally consistent, exactly like Q3.
-
-Hours in a year: 8760.  GWh per (MW-year) = 8760 / 1000 = 8.76.
-"""
+"""analytical engine for Q9."""
 
 from __future__ import annotations
 
@@ -36,7 +7,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-# ── Constants ────────────────────────────────────────────────────────────────
+# Constants
 HOURS = 8760.0
 GWH_PER_MW_YEAR = HOURS / 1000.0          # 8.76 GWh delivered by 1 MW running all year
 
@@ -56,7 +27,6 @@ RE_CAP_TO_GEN = {
 }
 
 # Reference bands used to normalise raw metrics into 0-100 severities.
-# (worst_case, best_case) -- severity is linear between them and clamped to 0-100.
 UTILISATION_BANDS = {
     "fossil_cf_pct":      (15.0, 80.0),    # thermal fleet: <15% = severe under-use, 80% = none
     "re_cf_pct":          (8.0, 55.0),     # RE: solar/wind low by nature; 55% = no bottleneck
@@ -64,7 +34,7 @@ UTILISATION_BANDS = {
 }
 
 
-# ── Numeric helpers ──────────────────────────────────────────────────────────
+# Numeric helpers
 def _num(value) -> float:
     """None / NaN / '' safe float (returns NaN rather than a misleading 0)."""
     try:
@@ -90,7 +60,7 @@ def _safe_div(num, den):
     return out
 
 
-# ── 1. Per-year bottleneck frame ─────────────────────────────────────────────
+# 1. Per-year bottleneck frame
 def build_bottleneck_frame(
     gen_df: pd.DataFrame,          # Q_ELEC_GEN: installed_capacity_mw, generation_gwh
     re_df: pd.DataFrame,           # Q_RENEWABLE_ENERGY: per-fuel gen columns
@@ -99,13 +69,10 @@ def build_bottleneck_frame(
     gas_df: pd.DataFrame,          # Q_NATURAL_GAS: production_bcf, consumption_bcf, gap_bcf
     ps_df: pd.DataFrame,           # Q_PRIMARY_SUPPLY: source_name, supply_toe, imports_toe
 ) -> pd.DataFrame:
-    """Return one tidy row per calendar year of operational-supply metrics.
-
-    All quantities are base units: MW, GWh, TOE, BCF.  Percentages are 0-100.
-    """
+    """Return one tidy row per calendar year of operational-supply metrics."""
     frames = []
 
-    # ---- electricity: total capability vs delivered generation -------------
+    # electricity: total capability vs delivered generation
     if gen_df is not None and not gen_df.empty:
         g = gen_df.copy()
         g["calendar_year"] = pd.to_numeric(g["calendar_year"], errors="coerce")
@@ -118,7 +85,7 @@ def build_bottleneck_frame(
         })
         frames.append(out)
 
-    # ---- renewable-energy generation by fuel -------------------------------
+    # renewable-energy generation by fuel
     if re_df is not None and not re_df.empty:
         r = re_df.copy()
         r["calendar_year"] = pd.to_numeric(r["calendar_year"], errors="coerce")
@@ -144,7 +111,7 @@ def build_bottleneck_frame(
     for extra in frames[1:]:
         df = df.merge(extra, on="calendar_year", how="outer")
 
-    # ---- renewable installed capacity per source (pivot) -------------------
+    # renewable installed capacity per source (pivot)
     if re_cap_df is not None and not re_cap_df.empty:
         rc = re_cap_df.copy()
         rc["calendar_year"] = pd.to_numeric(rc["calendar_year"], errors="coerce")
@@ -155,7 +122,7 @@ def build_bottleneck_frame(
         piv = piv.reset_index()
         df = df.merge(piv, on="calendar_year", how="left")
 
-    # ---- T&D losses --------------------------------------------------------
+    # T&D losses
     if td_df is not None and not td_df.empty:
         t = td_df.copy()
         t["calendar_year"] = pd.to_numeric(t["calendar_year"], errors="coerce")
@@ -165,7 +132,7 @@ def build_bottleneck_frame(
         })
         df = df.merge(t, on="calendar_year", how="left")
 
-    # ---- natural gas balance ----------------------------------------------
+    # natural gas balance
     if gas_df is not None and not gas_df.empty:
         ga = gas_df.copy()
         ga["calendar_year"] = pd.to_numeric(ga["calendar_year"], errors="coerce")
@@ -176,7 +143,7 @@ def build_bottleneck_frame(
         })
         df = df.merge(ga_out, on="calendar_year", how="left")
 
-    # ---- fossil import dependence (TOE) -----------------------------------
+    # fossil import dependence (TOE)
     if ps_df is not None and not ps_df.empty:
         p = ps_df.copy()
         p["calendar_year"] = pd.to_numeric(p["calendar_year"], errors="coerce")
@@ -192,8 +159,7 @@ def build_bottleneck_frame(
 
     df = df.sort_values("calendar_year").reset_index(drop=True)
 
-    # ---- derived utilisation metrics --------------------------------------
-    # RE capacity & generation aggregates
+    # derived utilisation metrics RE capacity & generation aggregates
     cap_cols = [f"{k}_cap_mw" for k in RE_CAP_TO_GEN]
     df["re_cap_mw"] = df[[c for c in cap_cols if c in df.columns]].sum(axis=1, min_count=1)
     gen_re_cols = list(RE_CAP_TO_GEN.values())
@@ -218,18 +184,14 @@ def build_bottleneck_frame(
         if cap_col in df.columns and gen_col in df.columns:
             df[f"{cap_src.lower()}_cf_pct"] = _safe_div(df[gen_col], df[cap_col] * GWH_PER_MW_YEAR) * 100.0
 
-    # gas self-sufficiency + shortfall (deficit derived from the same row so it
-    # stays internally consistent with the self-sufficiency ratio)
+    # gas self-sufficiency + shortfall (deficit derived from the same row so it stays
     df["gas_self_suff_pct"] = _safe_div(df["gas_prod_bcf"], df["gas_cons_bcf"]) * 100.0
     df["gas_gap_bcf"] = df["gas_cons_bcf"] - df["gas_prod_bcf"]
 
     # T&D loss rate (% of generation)
     df["td_loss_pct"] = _safe_div(df["td_loss_gwh"], df["total_gen_gwh"]) * 100.0
 
-    # fossil import dependence (%)
-    # The warehouse records zero imported fossil quantities for recent years, so a
-    # 0% reading means "no import data", not "no bottleneck". Treat recorded-zero as
-    # unavailable (NaN) to avoid a misleadingly benign severity.
+    # fossil import dependence (%) The warehouse records zero imported fossil
     imp = df.get("fossil_import_toe", pd.Series(np.nan, index=df.index))
     imp = imp.where(imp.fillna(0) > 0, np.nan)
     df["fossil_import_dep_pct"] = _safe_div(imp, df["fossil_supply_toe"]) * 100.0
@@ -240,14 +202,9 @@ def build_bottleneck_frame(
     return df
 
 
-# ── 2. Severity normalisation ────────────────────────────────────────────────
+# 2. Severity normalisation
 def _severity_from_pct(value: float, band: tuple[float, float]) -> float:
-    """Map a 'higher is better' percentage (e.g. capacity factor) to 0-100 severity.
-
-    `band` = (worst_value -> severity 100, best_value -> severity 0).  Because
-    utilisation is higher-is-better, worst < best: value at `worst` scores 100
-    (fully binding), value at `best` scores 0 (no bottleneck).
-    """
+    """Map a 'higher is better' percentage (e.g. capacity factor) to 0-100 severity."""
     v = _num(value)
     if not np.isfinite(v):
         return np.nan
@@ -280,12 +237,7 @@ def _row_at_or_before(df: pd.DataFrame, base_year: int) -> pd.Series:
 
 
 def latest_obs(df: pd.DataFrame, col: str, base_year: int) -> tuple[float, Optional[int]]:
-    """Latest non-null value of `col` up to `base_year`, and the year it was read.
-
-    Each warehouse stream reports through a different last year (generation to
-    2023, T&D to 2019, gas to 2018 ...), so every metric is anchored to its own
-    most recent observation rather than a single shared snapshot row.
-    """
+    """Latest non-null value of `col` up to `base_year`, and the year it was read."""
     if df is None or df.empty or col not in df.columns:
         return np.nan, None
     sub = df.loc[df["calendar_year"] <= base_year, ["calendar_year", col]].dropna()
@@ -299,20 +251,13 @@ def latest_obs(df: pd.DataFrame, col: str, base_year: int) -> tuple[float, Optio
     return val, (int(yr) if np.isfinite(yr) else None)
 
 
-# ── 3. Bottleneck scorecard ──────────────────────────────────────────────────
+# 3. Bottleneck scorecard
 def score_bottlenecks(df: pd.DataFrame, base_year: int = DEFAULT_BASE_YEAR) -> pd.DataFrame:
-    """Ranked bottleneck scorecard evaluated at `base_year`.
-
-    Returns columns:
-      id, name, family ('fossil'|'renewable'|'delivery'), metric_value,
-      metric_unit, severity (0-100), band ('Severe'|'Binding'|'Moderate'|'Mild'),
-      reading (human string), note.
-    """
+    """Ranked bottleneck scorecard evaluated at `base_year`."""
     if df is None or df.empty:
         return pd.DataFrame()
 
-    # Each metric reads its own latest observation up to base_year (the streams
-    # are reported with different lags), paired with the year it came from.
+    # Each metric reads its own latest observation up to base_year (the streams are
     obs = {
         "fossil_cf_pct":      latest_obs(df, "fossil_cf_pct", base_year),
         "gas_self_suff_pct":  latest_obs(df, "gas_self_suff_pct", base_year),
@@ -449,7 +394,7 @@ def severity_color(sev: float) -> str:
     if not np.isfinite(sev):
         return "#64748B"
     if sev >= 66:
-        return "#EF4444"     # red   -- severe
+        return "#EF4444"     # red -- severe
     if sev >= 45:
         return "#F97316"     # orange-- binding
     if sev >= 25:
@@ -476,11 +421,7 @@ def aggregate_by_family(scorecard: pd.DataFrame) -> dict:
 
 
 def snapshot_metrics(df: pd.DataFrame, base_year: int) -> dict:
-    """Key headline values for the KPI deck, each from its own latest observation.
-
-    Returns a dict of `metric` -> value plus `metric_year` -> observation year,
-    because the warehouse streams are reported with different lags.
-    """
+    """Key headline values for the KPI deck, each from its own latest observation."""
     if df is None or df.empty:
         return {}
     keys = [

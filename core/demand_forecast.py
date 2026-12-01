@@ -1,49 +1,4 @@
-"""
-core/demand_forecast.py -- question 4: "What is forecasted energy demand?"
-
-The analysis engine behind the Forecasted Energy Demand dashboard (1999-2035).
-It is pure: every function takes DataFrames straight from :mod:`core.queries`
-and returns DataFrames / dicts.  Nothing here talks to Streamlit or MySQL, so
-the whole pipeline is testable from a script (see
-``scripts/verify_demand_forecast.py``).
-
-What it produces
-----------------
-``build_history``       tidy demand history (total final energy, electricity,
-                        gas, grid demand) with the drivers -- real GDP, real GDP
-                        per head, GDP growth, population -- on one year axis.
-``detect_break``        the reporting-basis break in the final-energy series
-                        (a coverage change in 2019, see README).
-``fit_trend_model``     log-linear trend with a level dummy for that break.
-``fit_driver_model``    income elasticity in per-capita space plus population,
-                        with the break dummy, and the post-break residual drift
-                        (the part of demand GDP and population do not explain).
-``scenario_growth``     Low / Base / High annual growth paths, with the residual
-                        drift decaying to zero by the horizon.
-``forecast_series``     demand paths from the last reported year to the horizon.
-``backtest``            in-sample fit and a hold-out forecast -> MAPE, RMSE, R2.
-``decompose_growth``    each year's demand growth split into an income-per-head
-                        part, a population part and an intensity residual.
-``project_composition`` sector / province demand to 2035 from trended shares.
-``build_supply_gap``    primary supply vs demand, and gas / electricity import
-                        dependency, to 2035.
-
-Methodological choices, all documented in the dashboard footer and README:
-
-* Elasticities are estimated on **real** GDP chained from ``gdp_growth_pct``,
-  not on current-USD GDP, which is distorted by the rupee's depreciation.
-* The 2019 level shift in ``fact_final_energy_consumption`` is a coverage
-  change, so it is modelled with a level dummy instead of being allowed to
-  masquerade as demand growth.
-* The post-break residual drift fades linearly to zero by the horizon, so a
-  one-off contraction is not compounded for eleven years.
-* Projected sector / province shares drift at most 5% per year, which keeps
-  small categories from exploding.
-
-Units: everything stays in the storage base unit of its domain (TOE, GWh, BCF,
-USD, persons).  The sidebar unit selection is applied at render time by
-:mod:`core.units`.
-"""
+"""question 4: "What is forecasted energy demand?"."""
 
 from __future__ import annotations
 
@@ -53,7 +8,7 @@ from typing import Dict, Iterable, List, Optional, Sequence
 import numpy as np
 import pandas as pd
 
-# ══════════════════════════════ constants ═══════════════════════════════════
+# constants
 
 ACTUAL = "Actual"
 ESTIMATED = "Estimated"
@@ -72,7 +27,7 @@ HISTORY_END = 2024            # last reported year (updated dynamically below)
 FORECAST_START = 2025
 HORIZON = 2035                # default, updated dynamically below
 
-# ── Dynamic year calculation based on database content ─────────────────────
+# Dynamic year calculation based on database content
 def _get_dynamic_years():
     """Get latest year from database and compute forecast horizon dynamically."""
     try:
@@ -99,11 +54,7 @@ SCENARIO_BADGES = {
     "High": "industrial push",
 }
 
-# Guard rails.  A short annual sample can produce explosive coefficients; the
-# raw fits are still reported, but projection uses the clamped values.
-# The lower bound is negative on purpose: in the reported data gas demand moves
-# *against* income (rationing and substitution), and clamping that to zero would
-# make every gas scenario identical.
+# Guard rails.  A short annual sample can produce explosive coefficients
 ELASTICITY_CLAMP = (-0.6, 2.5)
 GROWTH_CLAMP = (-8.0, 14.0)    # annual demand growth (%) stays inside -8%..+14%
 SHARE_TREND_CLAMP = 0.03       # a projected share moves at most 3% per year
@@ -114,7 +65,7 @@ DEFAULT_SCENARIO_SPREAD = 1.5  # ± percentage points of GDP growth
 DEFAULT_BASE_GDP_GROWTH = 4.0  # % p.a. fallback when the DB has no GDP series
 POPULATION_FALLBACK = 2.0      # % p.a. fallback population growth
 
-# ═══════════════════════════ series definitions ═════════════════════════════
+# series definitions
 
 SERIES_SPEC: List[dict] = [
     {
@@ -168,7 +119,7 @@ def series_spec(key: str) -> dict:
     return SERIES_BY_KEY[key]
 
 
-# ═════════════════════════════ small maths ══════════════════════════════════
+# small maths
 
 def _num(value, default: float = 0.0) -> float:
     """None / NaN safe float."""
@@ -205,13 +156,7 @@ def _cagr(first: float, last: float, periods: int) -> float:
 
 
 def _lstsq(columns: Sequence[Sequence[float]], y: Sequence[float]) -> dict:
-    """
-    Least squares for ``y = b0 + b1*x1 + ...``.
-
-    Columns whose values are constant inside the sample (e.g. an all-zero break
-    dummy) are dropped, so a dummy that never switches on cannot destabilise the
-    fit.  Returns the coefficients, R2 and the number of usable rows.
-    """
+    """Least squares for ``y = b0 + b1*x1 + ...``."""
     arrays = [np.asarray([_clean(v) for v in col], dtype=float) for col in columns]
     ys = np.asarray([_clean(v) for v in y], dtype=float)
     if not arrays:
@@ -279,25 +224,15 @@ def _metrics(actual: Sequence[float], predicted: Sequence[float]) -> dict:
     return {"mape": mape, "rmse": rmse, "r2": float(r2), "bias": bias, "n": n}
 
 
-# ═════════════════════════ 1. history + drivers ═════════════════════════════
+# 1. history + drivers
 
 def build_history(fuel_df: pd.DataFrame,
                   re_df: pd.DataFrame,
                   econ_df: pd.DataFrame) -> pd.DataFrame:
-    """
-    One calendar-year row per year, demand and drivers side by side.
-
-    Columns
-    -------
-    total_final_toe, electricity_toe, gas_toe, oil_toe, coal_toe, lpg_toe : TOE
-    elec_grid_gwh                                                        : GWh
-    gdp_usd, gdp_per_capita                                              : current USD
-    gdp_growth_pct, gdp_real_index, real_gdp_per_capita                  : %, index, index/head
-    population                                                           : persons
-    """
+    """One calendar-year row per year, demand and drivers side by side."""
     out = pd.DataFrame()
 
-    # ── final energy demand by source (TOE) ────────────────────────────────
+    # final energy demand by source (TOE)
     if fuel_df is not None and not fuel_df.empty:
         f = fuel_df.copy()
         f["calendar_year"] = pd.to_numeric(f["calendar_year"], errors="coerce")
@@ -319,7 +254,7 @@ def build_history(fuel_df: pd.DataFrame,
                 out[column] = pivot[source]
         out = out.reset_index()
 
-    # ── grid electricity demand (GWh) ──────────────────────────────────────
+    # grid electricity demand (GWh)
     if re_df is not None and not re_df.empty and "demand_gwh" in re_df.columns:
         e = re_df[["calendar_year", "demand_gwh"]].copy()
         e["calendar_year"] = pd.to_numeric(e["calendar_year"], errors="coerce")
@@ -329,7 +264,7 @@ def build_history(fuel_df: pd.DataFrame,
         e = e[["calendar_year", "elec_grid_gwh"]]
         out = e if out.empty else out.merge(e, on="calendar_year", how="outer")
 
-    # ── economic drivers ───────────────────────────────────────────────────
+    # economic drivers
     if econ_df is not None and not econ_df.empty:
         ec = econ_df.copy()
         ec["calendar_year"] = pd.to_numeric(ec["calendar_year"], errors="coerce")
@@ -367,10 +302,7 @@ def build_history(fuel_df: pd.DataFrame,
         else:
             out["gdp_growth_pct"] = growth
 
-    # ── real GDP index, chained from the growth rates ──────────────────────
-    # Current-USD GDP moves with the exchange rate: it fell 9.9% in 2019 while
-    # real GDP grew 2.5%, so elasticities are estimated on a real index instead:
-    # index_t = index_(t-1) * (1 + g_t).
+    # real GDP index, chained from the growth rates Current-USD GDP moves
     level = 100.0
     index = []
     for i, growth in enumerate(out["gdp_growth_pct"].tolist()):
@@ -414,14 +346,7 @@ def last_actual(hist: pd.DataFrame, key: str) -> tuple:
 def detect_break(hist: pd.DataFrame, key: str,
                  threshold: float = BREAK_THRESHOLD,
                  ratio: float = BREAK_RATIO) -> Optional[int]:
-    """
-    Year of a reporting-basis level shift in one series, or ``None``.
-
-    A break is the largest year-on-year log jump that both exceeds
-    ``threshold`` (20%) and stands out from the typical year by ``ratio``
-    (2.5x).  For the final-energy series this finds 2019, where the coverage of
-    ``fact_final_energy_consumption`` changes.
-    """
+    """Year of a reporting-basis level shift in one series, or ``None``."""
     path = observed_path(hist, key)
     if len(path) < 6:
         return None
@@ -453,18 +378,12 @@ def _window(hist: pd.DataFrame, calib_start: int, calib_end: int) -> pd.DataFram
     return hist.loc[mask].copy()
 
 
-# ══════════════════════════ 2. trend model ══════════════════════════════════
+# 2. trend model
 
 def fit_trend_model(hist: pd.DataFrame, key: str,
                     calib_start: int = DEFAULT_CALIB_START,
                     calib_end: int = HISTORY_END) -> dict:
-    """
-    Log-linear trend with a break dummy: ``ln(demand) = b0 + b1*year + b2*D``.
-
-    ``D`` switches on at the detected basis change, so ``b1`` is the trend of
-    the underlying series rather than a jump in coverage.  ``growth_pct`` is
-    ``exp(b1) - 1``.
-    """
+    """Log-linear trend with a break dummy: ``ln(demand) = b0 + b1*year + b2*D``."""
     spec = series_spec(key)
     frame = _window(hist, calib_start, calib_end)
     break_year = detect_break(hist, key)
@@ -505,33 +424,12 @@ def fit_trend_model(hist: pd.DataFrame, key: str,
     }
 
 
-# ══════════════════════════ 3. driver model ═════════════════════════════════
+# 3. driver model
 
 def fit_driver_model(hist: pd.DataFrame, key: str,
                      calib_start: int = DEFAULT_CALIB_START,
                      calib_end: int = HISTORY_END) -> dict:
-    """
-    Demand-driver model (objective 3).
-
-    Estimated in **per-capita** space, because a two-factor fit of
-    ``ln(demand)`` on ``ln(GDP)`` *and* ``ln(population)`` is collinear over a
-    short annual sample and produces unusable (even negative) elasticities:
-
-        ``ln(demand / population) = b0 + eps * ln(real GDP per head) + b2 * D``
-
-    ``eps`` is the income elasticity of per-capita demand; population then enters
-    the projection with the coefficient ``1`` (people consume):
-
-        ``g_demand = g_population + eps * (g_realGDP - g_population) + residual``
-
-    The ``residual`` is the post-break drift -- the part of demand growth that
-    income and population do not explain (energy intensity, efficiency, the
-    2022-24 gas/LNG squeeze).  It is measured only in years *after* the break
-    year, so the coverage jump cannot inflate it.
-
-    Also reported: the single-factor ``ln(demand) ~ ln(real GDP)`` elasticity,
-    the R2 of the per-capita fit, and the correlation of annual growth rates.
-    """
+    """Demand-driver model (objective 3)."""
     spec = series_spec(key)
     frame = _window(hist, calib_start, calib_end)
     break_year = detect_break(hist, key)
@@ -548,7 +446,7 @@ def fit_driver_model(hist: pd.DataFrame, key: str,
     years_v = frame_v["calendar_year"].to_numpy(dtype=float) if not frame_v.empty else np.array([])
     dummy_v = break_flags(years_v, break_year)
 
-    # ── per-capita elasticity ──────────────────────────────────────────────
+    # per-capita elasticity
     per_capita = (value / pop) if pop.size else pd.Series(dtype=float)
     fit_pc = _lstsq([np.log(rgdppc.to_numpy(dtype=float)) if rgdppc.size else [],
                      dummy_v],
@@ -556,13 +454,13 @@ def fit_driver_model(hist: pd.DataFrame, key: str,
     eps_raw = fit_pc["coef"][1] if len(fit_pc["coef"]) > 1 else float("nan")
     eps = _clamp(eps_raw, *ELASTICITY_CLAMP)
 
-    # ── single-factor elasticity of demand w.r.t. real GDP ─────────────────
+    # single-factor elasticity of demand w.r.t.
     fit_gdp = _lstsq([np.log(rgdp.to_numpy(dtype=float)) if rgdp.size else [], dummy_v],
                      np.log(value.to_numpy(dtype=float)) if value.size else [])
     eps_gdp_raw = fit_gdp["coef"][1] if len(fit_gdp["coef"]) > 1 else float("nan")
     eps_gdp = _clamp(eps_gdp_raw, *ELASTICITY_CLAMP)
 
-    # ── growth rates and the post-break residual drift ─────────────────────
+    # growth rates and the post-break residual drift
     growth = value.pct_change() * 100.0
     gdp_growth = rgdp.pct_change() * 100.0
     pop_growth = pop.pct_change() * 100.0
@@ -648,15 +546,7 @@ def driver_table(hist: pd.DataFrame,
 def decompose_growth(hist: pd.DataFrame, key: str,
                      calib_start: int = DEFAULT_CALIB_START,
                      calib_end: int = HISTORY_END) -> pd.DataFrame:
-    """
-    Per-year split of demand growth (objective 3):
-
-    ``g = eps * (g_realGDP - g_population)  +  g_population  +  residual``
-       =   income per head effect          +  population    +  intensity
-
-    Columns: ``calendar_year, income_pp, pop_pp, residual_pp, total_pct``.
-    The break year is dropped -- a coverage jump is not demand growth.
-    """
+    """``g = eps * (g_realGDP - g_population) + g_population + residual``."""
     model = fit_driver_model(hist, key, calib_start, calib_end)
     frame = _window(hist, calib_start, calib_end)
     empty = pd.DataFrame(columns=["calendar_year", "income_pp", "pop_pp",
@@ -687,7 +577,7 @@ def decompose_growth(hist: pd.DataFrame, key: str,
     return out.reset_index(drop=True)
 
 
-# ═══════════════════════ 4. scenario growth + forecast ══════════════════════
+# 4. scenario growth + forecast
 
 def population_growth(hist: pd.DataFrame,
                       calib_start: int = DEFAULT_CALIB_START,
@@ -711,18 +601,7 @@ def scenario_growth(model: dict,
                     horizon: int = HORIZON,
                     start_year: int = FORECAST_START,
                     model_choice: str = "Driver") -> Dict[str, dict]:
-    """
-    Annual demand growth (%) each scenario implies, per year.
-
-    Driver basis: ``g = g_pop + eps * (g_gdp - g_pop) + residual * decay``,
-    where the residual drift fades linearly to zero by ``horizon`` so a one-off
-    contraction is not compounded for a decade.
-
-    Trend basis: the fitted log-linear growth, shifted by half of the GDP
-    surprise, so the scenarios still differ but without elasticities.
-
-    Returns ``{scenario: {..., growth_by_year: {year: pct}}}``.
-    """
+    """Annual demand growth (%) each scenario implies, per year."""
     eps = model.get("elasticity_income", float("nan"))
     residual = _num(model.get("residual_pct"), 0.0)
     trend_growth = _num(model.get("trend_growth_pct"), float("nan"))
@@ -777,10 +656,7 @@ def forecast_series(hist: pd.DataFrame, key: str,
                     grows: Dict[str, dict],
                     horizon: int = HORIZON,
                     start_year: int = FORECAST_START) -> pd.DataFrame:
-    """
-    Low / Base / High paths for one series, compounded from the last reported
-    value.  ``calendar_year, series, scenario, value, growth_pct, provenance``.
-    """
+    """Low / Base / High paths for one series, compounded from the last reported."""
     anchor_year, anchor_value = last_actual(hist, key)
     empty = pd.DataFrame(columns=["calendar_year", "series", "scenario", "value",
                                   "growth_pct", "provenance"])
@@ -829,25 +705,13 @@ def horizon_values(hist: pd.DataFrame, key: str, grows: Dict[str, dict],
     return {str(row["scenario"]): float(row["value"]) for _, row in last.iterrows()}
 
 
-# ══════════════════════ 5. backtesting (objective 6) ════════════════════════
+# 5. backtesting (objective 6)
 
 def backtest(hist: pd.DataFrame, key: str,
              calib_start: int = DEFAULT_CALIB_START,
              train_end: int = BACKTEST_TRAIN_END,
              test_end: int = HISTORY_END) -> dict:
-    """
-    Validate both models for one series.
-
-    * **in-sample** -- fitted values over the calibration window, i.e. how well
-      the model describes the reported years it was given.
-    * **hold-out**  -- fit on ``calib_start .. train_end`` and predict
-      ``train_end+1 .. test_end``.  The trend model extrapolates; the driver
-      model is handed the *actual* real-GDP-per-head and population growth of
-      the test years but not the demand answer.
-
-    Returns ``{"metrics": DataFrame, "predictions": DataFrame}`` with MAPE %,
-    RMSE, R2 and bias % per model per window.
-    """
+    """Validate both models for one series."""
     spec = series_spec(key)
     metric_cols = ["series", "model", "window", "mape", "rmse", "r2", "bias", "n"]
     if hist is None or hist.empty or spec["column"] not in hist.columns:
@@ -875,7 +739,7 @@ def backtest(hist: pd.DataFrame, key: str,
     train_years = train["calendar_year"].to_numpy(dtype=float)
     test_years = test["calendar_year"].to_numpy(dtype=float)
 
-    # ── trend model ────────────────────────────────────────────────────────
+    # trend model
     trend_fit = _lstsq([train_years, break_flags(train_years, break_year)],
                        np.log(train["value"].to_numpy(dtype=float)))
     if math.isfinite(_clean(trend_fit["coef"][1])):
@@ -896,7 +760,7 @@ def backtest(hist: pd.DataFrame, key: str,
                                 "calendar_year": int(year),
                                 "actual": float(actual), "predicted": float(pred)})
 
-    # ── driver model, recursed on actual driver growth ─────────────────────
+    # driver model, recursed on actual driver growth
     train_pop = train["population"].to_numpy(dtype=float)
     train_pc = train["real_gdp_per_capita"].to_numpy(dtype=float)
     driver_fit = _lstsq([np.log(train_pc), break_flags(train_years, break_year)],
@@ -994,16 +858,12 @@ def backtest_all(hist: pd.DataFrame,
     }
 
 
-# ═══════════════ 6. sector / province demand to 2035 (objective 4) ══════════
+# 6. sector / province demand to 2035 (objective 4)
 
 def _share_projection(shares: pd.DataFrame, calib_start: int, horizon: int,
                       clamp: float = SHARE_TREND_CLAMP,
                       min_share: float = MIN_SHARE) -> pd.DataFrame:
-    """
-    Project composition shares, anchored on the last reported share and drifting
-    at the fitted rate, clamped to ``clamp`` per year so small categories cannot
-    explode.  Shares are then renormalised to sum to one.
-    """
+    """Project composition shares, anchored on the last reported share and drifting."""
     if shares.empty:
         return pd.DataFrame(columns=["calendar_year", "key", "share"])
 
@@ -1021,8 +881,7 @@ def _share_projection(shares: pd.DataFrame, calib_start: int, horizon: int,
                      np.log(np.clip(window["share"].to_numpy(dtype=float), min_share, None)))
         slope = _clamp(fit["coef"][1] if len(fit["coef"]) > 1 else float("nan"),
                        -clamp, clamp)
-        # Anchor on the share actually reported last -- never inflate a small
-        # category up to a floor, which is what makes tiny groups explode.
+        # Anchor on the share actually reported last -- never inflate a small category up
         last_share = max(float(group["share"].iloc[-1]), min_share)
         values = {}
         for year in target_years:
@@ -1051,16 +910,7 @@ def project_composition(comp_df: pd.DataFrame, key_col: str, value_col: str,
                         horizon: int = HORIZON,
                         base_year: int = HISTORY_END,
                         min_share: float = MIN_SHARE) -> dict:
-    """
-    Sector or province demand to the horizon.
-
-    Group *shares* are trended (clamped, renormalised); the group *total* follows
-    the electricity scenario growth anchored on this table's own last reported
-    year, so the parts always add up to the whole.
-
-    Returns ``{"history", "projection", "shares", "base_year", "base_total",
-    "groups"}``.
-    """
+    """Sector or province demand to the horizon."""
     empty = pd.DataFrame(columns=["calendar_year", "key", "value", "share",
                                   "scenario", "provenance"])
     blank = {"history": empty, "projection": empty, "shares": empty,
@@ -1111,7 +961,7 @@ def project_composition(comp_df: pd.DataFrame, key_col: str, value_col: str,
             "groups": groups}
 
 
-# ═══════════════ 7. supply vs demand + import dependency (objective 5) ══════
+# 7. supply vs demand + import dependency (objective 5)
 
 def _project_trend(frame: pd.DataFrame, value_col: str, calib_start: int,
                    horizon: int, floor: float = 0.0) -> pd.DataFrame:
@@ -1142,21 +992,12 @@ def build_supply_gap(primary_df: pd.DataFrame,
                      demand_forecast: pd.DataFrame,
                      calib_start: int = DEFAULT_CALIB_START,
                      horizon: int = HORIZON) -> dict:
-    """
-    Supply-demand gap and import dependency to the horizon.
-
-    * ``total``   -- primary supply (TOE) vs total final energy demand, the gap,
-      and the gap as a share of supply.  Supply is trend-projected on its
-      calibration window, demand comes from the scenario fan.
-    * ``imports`` -- gas import dependency ``(consumption - production) /
-      consumption`` and the electricity import share ``imports / (generation +
-      imports)``, each trend-projected from its last reported year.
-    """
+    """Supply-demand gap and import dependency to the horizon."""
     result = {"total": pd.DataFrame(), "imports": pd.DataFrame(),
               "last_supply_year": None, "supply_cagr_pct": float("nan"),
               "last_gas_year": None, "last_elec_import_year": None}
 
-    # ── total energy: primary supply vs demand ─────────────────────────────
+    # total energy: primary supply vs demand
     if primary_df is not None and not primary_df.empty:
         p = primary_df.copy()
         p["calendar_year"] = pd.to_numeric(p["calendar_year"], errors="coerce")
@@ -1195,9 +1036,7 @@ def build_supply_gap(primary_df: pd.DataFrame,
                     merged = supply.merge(
                         path[["calendar_year", "value"]].rename(columns={"value": "demand"}),
                         on="calendar_year", how="left").sort_values("calendar_year")
-                    # A year with no demand on this scenario path is dropped, not
-                    # filled from the previous year -- a carried number would be
-                    # drawn under a year it was never produced for.
+                    # A year with no demand on this scenario path is dropped, not filled
                     merged = merged.dropna(subset=["demand"])
                     merged["gap"] = merged["supply"] - merged["demand"]
                     merged["gap_pct"] = merged["gap"] / merged["supply"] * 100.0
@@ -1220,15 +1059,7 @@ def build_supply_gap(primary_df: pd.DataFrame,
                     required[str(scenario)] = ((demand_h / last_supply) ** (1.0 / years) - 1.0) * 100.0
             result["required_supply_cagr"] = required
 
-    # ── gas import dependency ──────────────────────────────────────────────
-    # Measured from the reported supply balance: production and consumption are
-    # each trend-projected, then dependency = (consumption - production) /
-    # consumption.  Pakistan crossed from surplus to deficit in 2018, so the
-    # dependency only becomes positive at the end of the reported window; a
-    # balance-based projection is far more meaningful than trending a series
-    # that is zero for nineteen of its years.  (The LNG volume column in
-    # fact_lng_imports is inconsistent with its own value column -- 3.7 BCF for
-    # USD 3.4bn of imports -- so it is deliberately not used here.)
+    # gas import dependency Measured from the reported supply balance: production and consumption are each trend-projected, then dependency = (consumption - production) / consumption.  Pakistan crossed from surplus to deficit in 2018, so the dependency only becomes positive at the end of the reported window
     if gas_df is not None and not gas_df.empty and "consumption_bcf" in gas_df.columns:
         g = gas_df.copy()
         g["calendar_year"] = pd.to_numeric(g["calendar_year"], errors="coerce")
@@ -1265,9 +1096,7 @@ def build_supply_gap(primary_df: pd.DataFrame,
             balance = cons_proj.merge(
                 prod_proj[["calendar_year", "production_bcf"]],
                 on="calendar_year", how="outer").sort_values("calendar_year")
-            # Both sides are modelled paths, so they should already cover every
-            # year; a hole is dropped rather than carried forward from the year
-            # before it.
+            # Both sides are modelled paths, so they should already cover every year
             balance = balance.dropna(subset=["consumption_bcf", "production_bcf"])
             balance = balance[balance["consumption_bcf"] > 0]
             projected_dep = np.clip(
@@ -1291,7 +1120,7 @@ def build_supply_gap(primary_df: pd.DataFrame,
             result["gas_production_bcf"] = float(g["production_bcf"].iloc[-1])
             result["gas_consumption_bcf"] = float(g["consumption_bcf"].iloc[-1])
 
-    # ── electricity import share ───────────────────────────────────────────
+    # electricity import share
     if gen_df is not None and not gen_df.empty and "imports_gwh" in gen_df.columns:
         e = gen_df.copy()
         e["calendar_year"] = pd.to_numeric(e["calendar_year"], errors="coerce")
@@ -1324,7 +1153,7 @@ def build_supply_gap(primary_df: pd.DataFrame,
     return result
 
 
-# ═══════════════════════════════ 8. KPIs ════════════════════════════════════
+# 8. KPIs
 
 def kpi_readings(models: Dict[str, dict],
                  grows: Dict[str, Dict[str, dict]],
@@ -1332,11 +1161,7 @@ def kpi_readings(models: Dict[str, dict],
                  hist: pd.DataFrame,
                  horizon: int = HORIZON,
                  base_scenario: str = "Base") -> Dict[str, dict]:
-    """
-    The headline numbers: demand now and at the horizon (total and electricity),
-    the reported vs forecast growth rate, the income elasticity, and the
-    horizon supply gap and import dependency.
-    """
+    """The headline numbers: demand now and at the horizon (total and electricity)."""
     out: Dict[str, dict] = {}
 
     for key in ("total_final", "elec_grid"):
@@ -1414,7 +1239,7 @@ def kpi_readings(models: Dict[str, dict],
     return out
 
 
-# ═══════════════════════════ 9. one-call pipeline ═══════════════════════════
+# 9. one-call pipeline
 
 def build_dashboard_data(fuel_df: pd.DataFrame,
                          re_df: pd.DataFrame,
@@ -1430,12 +1255,7 @@ def build_dashboard_data(fuel_df: pd.DataFrame,
                          base_gdp_growth: float = DEFAULT_BASE_GDP_GROWTH,
                          spread: float = DEFAULT_SCENARIO_SPREAD,
                          model_choice: str = "Driver") -> dict:
-    """
-    Fetch-free, one call: everything the page needs.
-
-    The page fetches the eight DataFrames, calls this, and renders the result.
-    ``model_choice`` picks the forecast basis ("Driver" or "Trend").
-    """
+    """Fetch-free, one call: everything the page needs."""
     hist = build_history(fuel_df, re_df, econ_df)
     pop_growth = population_growth(hist, calib_start, HISTORY_END)
 

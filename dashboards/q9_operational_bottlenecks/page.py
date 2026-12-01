@@ -1,19 +1,4 @@
-"""
-Operational Bottlenecks dashboard (Question 9).
-
-Q9: What are the operational bottlenecks in fossil and renewable energy supplies?
-
-Thin presentation shell over the pure engine `core/operational_bottlenecks.py`:
-
-    fetch frames (config.database.run_query)
-        -> engine.build_bottleneck_frame   (per-year utilisation / supply / loss)
-        -> engine.score_bottlenecks        (ranked 0-100 severity scorecard)
-        -> engine.snapshot_metrics         (headline values, each its own year)
-        -> charts.py renders the engine outputs
-
-What is left on the page is the question and nothing more: three cards, four
-charts in two rows.  No analytics and no prose verdict live here.
-"""
+"""Operational Bottlenecks dashboard (Question 9)."""
 
 from __future__ import annotations
 
@@ -38,6 +23,7 @@ from core.operational_bottlenecks import (
 )
 from core.unit_slicer import get_units
 from core.units import display_factor, fmt
+from core.reporting import record_chart, record_filters, record_kpi, record_table, scale_frame
 from core.year_filter import get_year_filter, filter_historical_df
 
 from . import charts
@@ -56,9 +42,7 @@ _TEXT = "#CBD5E1"
 # The source behind each "weakest link" row, in words a reader already knows.
 SOURCE_WORDS = {"solar_cf": "Solar", "wind_cf": "Wind", "hydro_cf": "Hydro"}
 
-# Cards are sized by their own content.  The shared skin pins a fixed height and
-# pushes the footer rows to the bottom, which leaves a dead band under the number
-# whenever a card has fewer rows than the tallest one in the row.
+# Cards are sized by their own content.
 _CARD_CSS = """
 <style>
   .kpi-balance.q9-kpi {
@@ -73,15 +57,10 @@ _CARD_CSS = """
 """
 
 
-# ── Sidebar ───────────────────────────────────────────────────────────────────
+# Sidebar
 
 def sidebar() -> None:
-    """Q9 controls – called by app.py before the global unit slicer.
-
-    One knob only: the year to judge the system as at.  Which measures answer
-    the question is fixed, so family and severity filters would only hide rows
-    the ranking already sorts for the reader.
-    """
+    """Q9 controls – called by app.py before the global unit slicer."""
     st.sidebar.markdown('<div class="dsh-side-title">Operational Bottlenecks</div>',
                         unsafe_allow_html=True)
 
@@ -107,7 +86,7 @@ def sidebar() -> None:
     st.sidebar.divider()
 
 
-# ── KPI card (house style) ────────────────────────────────────────────────────
+# KPI card (house style)
 
 def _kpi_card(code: str, title: str, value: str, unit: str, rows: list,
               accent: str = BLUE, icon_name: str = "warning",
@@ -190,14 +169,14 @@ def _weakest(scorecard, ids: dict) -> str | None:
     return f"{ids[top['id']]} {value:.1f}%"
 
 
-# ── Main render ──────────────────────────────────────────────────────────────
+# Main render
 
 def render() -> None:
     """Renders the Q9 Operational Bottlenecks dashboard."""
     base_year = int(st.session_state.get(_FILTERS_KEY, {})
                     .get("base_year", DEFAULT_BASE_YEAR))
 
-    # ── 1. Fetch raw frames (the only I/O in this module) ────────────────────
+    # 1. Fetch raw frames (the only I/O in this module)
     try:
         df = build_bottleneck_frame(
             gen_df=filter_historical_df(run_query(Q_ELEC_GEN)),
@@ -214,11 +193,11 @@ def render() -> None:
         st.warning("No operational data available — check the MySQL connection.")
         return
 
-    # ── 2. Engine calls ──────────────────────────────────────────────────────
+    # 2. Engine calls
     scorecard = score_bottlenecks(df, base_year)
     snap = snapshot_metrics(df, base_year)
 
-    # ── 3. Units ─────────────────────────────────────────────────────────────
+    # 3. Units
     units = get_units()
     unit_elec = units.get("electricity", "GWh")
     factor_elec = display_factor("electricity", unit_elec)
@@ -236,8 +215,7 @@ def render() -> None:
 
     weak_reading = _weakest(scorecard, SOURCE_WORDS)
 
-    # ═══════════════════════ Three cards across four slots ═══════════════════
-    # The fourth slot stays empty so each card keeps a four-up row's width.
+    # Three cards across four slots The fourth slot stays empty so each card keeps
     cards = [
         _kpi_card(
             code="K1",
@@ -301,9 +279,7 @@ def render() -> None:
 
     st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
 
-    # ══════════════════════════════════════════════════════════════════════
-    # Visual 1 -- which choke point hurts most   Visual 2 -- how long it has run
-    # ══════════════════════════════════════════════════════════════════════
+    # Visual 1 -- which choke point hurts most Visual 2 -- how long it has run
     c1, c2 = st.columns(2)
     with c1:
         st.markdown(section_title("Visual 1 – Which choke point hurts most",
@@ -311,8 +287,9 @@ def render() -> None:
                     unsafe_allow_html=True)
         st.caption("How badly each choke point limits supply. Hover shows its "
                    "reading and the year it came from.")
-        st.plotly_chart(charts.visual1_severity_scorecard(scorecard),
-                        use_container_width=True, config=_CHART_CONFIG)
+        fig1 = charts.visual1_severity_scorecard(scorecard)
+        record_chart("Operational Bottleneck Severity Scorecard", fig1, f"Ranked choke-point severity up to {base_year}")
+        st.plotly_chart(fig1, use_container_width=True, config=_CHART_CONFIG)
     with c2:
         st.markdown(section_title("Visual 2 – How long plant has sat idle",
                                   "intensity",
@@ -320,12 +297,11 @@ def render() -> None:
                     unsafe_allow_html=True)
         st.caption("What each kind of plant makes as a share of its size. Low and "
                    "flat means a lasting bottleneck.")
-        st.plotly_chart(charts.visual2_capacity_factor_trend(df),
-                        use_container_width=True, config=_CHART_CONFIG)
+        fig2 = charts.visual2_capacity_factor_trend(df)
+        record_chart("Plant Capacity Factor Trends", fig2, f"Fossil & clean plant utilisation ({HISTORY_START}-{HISTORY_END})")
+        st.plotly_chart(fig2, use_container_width=True, config=_CHART_CONFIG)
 
-    # ══════════════════════════════════════════════════════════════════════
-    # Visual 3 -- the trapped energy             Visual 4 -- the gas shortfall
-    # ══════════════════════════════════════════════════════════════════════
+    # Visual 3 -- the trapped energy Visual 4 -- the gas shortfall
     c3, c4 = st.columns(2)
     with c3:
         st.markdown(section_title("Visual 3 – The power that never came out",
@@ -333,18 +309,20 @@ def render() -> None:
                     unsafe_allow_html=True)
         st.caption("Grey is what the plant could make in a year, blue is what it "
                    "made. The gap in between is idle.")
-        st.plotly_chart(charts.visual3_capability_gap(df, factor_elec, unit_elec),
-                        use_container_width=True, config=_CHART_CONFIG)
+        fig3 = charts.visual3_capability_gap(df, factor_elec, unit_elec)
+        record_chart("Installed Capability vs Generation", fig3, f"Potential vs actual generation ({unit_elec})")
+        st.plotly_chart(fig3, use_container_width=True, config=_CHART_CONFIG)
     with c4:
         st.markdown(section_title("Visual 4 – The gas shortfall", "gas",
                                   badge=f"to {_yr(snap, 'gas_gap_bcf') or base_year}"),
                     unsafe_allow_html=True)
         st.caption("Orange is gas used, green is gas made at home. The shaded gap "
                    "has to be bought as LNG.")
-        st.plotly_chart(charts.visual4_gas_supply_gap(df, factor_gas, unit_gas),
-                        use_container_width=True, config=_CHART_CONFIG)
+        fig4 = charts.visual4_gas_supply_gap(df, factor_gas, unit_gas)
+        record_chart("Natural Gas Supply Shortfall", fig4, f"Domestic production vs consumption ({unit_gas})")
+        st.plotly_chart(fig4, use_container_width=True, config=_CHART_CONFIG)
 
-    # ---- Bottom line ----
+    # Bottom line
     lf_txt = _dash(lf)
     if lf_txt != "--":
         line1 = (f"Plant across the country ran at {lf_txt}% of its size in "
@@ -359,3 +337,30 @@ def render() -> None:
     else:
         line2 = "Gas balance is not reported for this year yet."
     st.markdown(conclusion_card([line1, line2]), unsafe_allow_html=True)
+
+    # Record filters, KPIs, and unit-converted export datasets
+    record_filters({"Reference Year": str(base_year)})
+    record_kpi(f"System Load Factor ({lf_year})", _dash(lf), "%", f"Built {fmt(_lv(snap, 'total_cap_mw') * factor_power, 0)} {unit_power} | Idle {fmt(_lv(snap, 'undelivered_gwh') * factor_elec, 0)} {unit_elec}")
+    record_kpi(f"Fossil Plant Utilisation ({fossil_year or base_year})", _dash(fossil_cf), "%", f"Gas self-suff {_dash(_lv(snap, 'gas_self_suff_pct'))}% | Gas gap {fmt(_lv(snap, 'gas_gap_bcf') * factor_gas, 1)} {unit_gas}")
+    record_kpi(f"Clean Plant Utilisation ({re_year or base_year})", _dash(re_cf), "%", f"RE Built {fmt(_lv(snap, 're_cap_mw') * factor_power, 0)} {unit_power} | Weakest: {weak_reading or '--'}")
+
+    record_table(
+        "Operational Bottlenecks",
+        scale_frame(df[df["calendar_year"] <= base_year], {
+            "total_cap_mw": (f"Total Capacity ({unit_power})", factor_power),
+            "re_cap_mw": (f"RE Capacity ({unit_power})", factor_power),
+            "total_gen_gwh": (f"Total Generation ({unit_elec})", factor_elec),
+            "capability_gwh": (f"Capability ({unit_elec})", factor_elec),
+            "undelivered_gwh": (f"Idle Capability ({unit_elec})", factor_elec),
+            "td_loss_gwh": (f"T&D Losses ({unit_elec})", factor_elec),
+            "sys_load_factor_pct": ("System Load Factor (%)", 1.0),
+            "fossil_cf_pct": ("Fossil CF (%)", 1.0),
+            "re_cf_pct": ("RE CF (%)", 1.0),
+            "gas_prod_bcf": (f"Gas Production ({unit_gas})", factor_gas),
+            "gas_cons_bcf": (f"Gas Consumption ({unit_gas})", factor_gas),
+            "gas_gap_bcf": (f"Gas Gap ({unit_gas})", factor_gas),
+        }, {"calendar_year": "Year"}),
+        unit_note=f"{unit_elec}, {unit_power}, {unit_gas}",
+    )
+    if scorecard is not None and not scorecard.empty:
+        record_table("Bottleneck Severity", scorecard, unit_note="Severity score (0-100)")

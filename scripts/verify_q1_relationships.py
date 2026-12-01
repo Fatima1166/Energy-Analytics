@@ -1,15 +1,4 @@
-"""
-scripts/verify_q1_relationships.py -- run the Q1 relationship / what-if engine
-against MySQL.
-
-Standalone verification and audit trail for Question 1:
-"What have been the relationships among different parameters of energy over a
-given period of time? What are the predicted values of these parameters based
-on the what-if analysis?"
-
-Usage:
-    .venv\\Scripts\\python.exe scripts\\verify_q1_relationships.py
-"""
+"""run the Q1 relationship / what-if engine against MySQL."""
 
 from __future__ import annotations
 

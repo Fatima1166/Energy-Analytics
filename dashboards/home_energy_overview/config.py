@@ -1,7 +1,4 @@
-"""
-dashboards/home_energy_overview/config.py -- palette and copy for the landing
-Energy Overview page.  Analytics live in core/energy_overview.py.
-"""
+"""palette and copy for the landing Energy Overview page."""
 
 HERO_KICKER = "NATIONAL ENERGY ANALYTICS PLATFORM"
 HERO_TITLE = "Pakistan Energy Outlook"

@@ -1,13 +1,4 @@
-"""
-dashboards/what_if_analysis/page.py -- Professional Executive UI for WisRule Engine.
-
-Implements Khan & Shaheen (2022), "WisRule: First cognitive algorithm of wise association rule mining".
-Directly executes wise_final_v2.py:
-  1. Clean, executive parameters selection
-  2. High-performance multi-slice association rule mining on energy.db
-  3. Interactive professional table presentation of discovered rules
-  4. CSV dataset export placed cleanly at the bottom of the table
-"""
+"""Professional Executive UI for WisRule Engine."""
 
 from __future__ import annotations
 
@@ -23,9 +14,7 @@ import streamlit as st
 import wise_final_v2 as wv2
 
 
-# =============================================================================
 # 1. SIDEBAR CONFIGURATION (Clean & Professional)
-# =============================================================================
 TIME_LABELS = {
     "all": "All Years (1999–2025)",
     "T1": "T1 Cohort (1999–2008)",
@@ -85,9 +74,7 @@ def sidebar() -> None:
     st.sidebar.markdown("---")
 
 
-# =============================================================================
 # 2. CORE MINING ENGINE (Cached execution of wise_final_v2.py)
-# =============================================================================
 @st.cache_data(show_spinner="Mining multi-dimensional association rules...", ttl=3600)
 def _run_engine(time_choice: str, context_choice: str, location_choice: str) -> Dict[str, Any]:
     """Executes the exact main() mining loop from wise_final_v2.py."""
@@ -235,9 +222,7 @@ def _format_table(rules: List[Dict[str, Any]]) -> pd.DataFrame:
     return pd.DataFrame(records)
 
 
-# =============================================================================
 # 3. EXECUTIVE DASHBOARD RENDERER
-# =============================================================================
 def render() -> None:
     """Renders the clean, executive WisRule analytics interface."""
     # Custom CSS for crisp, modern typography and clean dark cards
@@ -372,7 +357,7 @@ def render() -> None:
     total_strict = sum(len(r["final"]) for r in results.values())
     total_partial = sum(len(r["partial"]) for r in results.values())
 
-    # Executive KPI Metric Cards (Single unified CSS Grid for 100% equal bottom alignment)
+    # Executive KPI Metric Cards (Single unified CSS Grid for 100% equal bottom
     st.markdown(
         f"""
         <div class="wisrule-metric-grid">
@@ -421,7 +406,7 @@ def render() -> None:
         "System Parameters",
     ])
 
-    # ---- TAB 1: RULES CATALOG (Complete ranked rules table) ----
+    # TAB 1: RULES CATALOG (Complete ranked rules table)
     with tab_catalog:
         for dim in loc_modes:
             res = results[dim]
@@ -460,7 +445,7 @@ def render() -> None:
             key="dl_btn_catalog",
         )
 
-    # ---- TAB 2: STRICT INTERSECTION (100% of slices) ----
+    # TAB 2: STRICT INTERSECTION (100% of slices)
     with tab_strict:
         for dim in loc_modes:
             res = results[dim]
@@ -499,7 +484,7 @@ def render() -> None:
                     "Review the Rules Catalog tab for strong rules valid across majority slices."
                 )
 
-    # ---- TAB 3: PARTIAL COVERAGE (≥60% of slices) ----
+    # TAB 3: PARTIAL COVERAGE (≥60% of slices)
     with tab_partial:
         for dim in loc_modes:
             res = results[dim]
@@ -535,7 +520,7 @@ def render() -> None:
             else:
                 st.info(f"No rules in the partial coverage interval ({wv2.Config.PARTIAL_COVERAGE:.0%} to 100%).")
 
-    # ---- TAB 4: SLICE EXECUTION LOG ----
+    # TAB 4: SLICE EXECUTION LOG
     with tab_log:
         for dim in loc_modes:
             res = results[dim]
@@ -550,7 +535,7 @@ def render() -> None:
                 })
             st.dataframe(pd.DataFrame(log_entries), use_container_width=True, height=360)
 
-    # ---- TAB 5: SYSTEM PARAMETERS ----
+    # TAB 5: SYSTEM PARAMETERS
     with tab_params:
         p_df = pd.DataFrame(list(sel.items()), columns=["Configuration Attribute", "Active Value"])
         st.dataframe(p_df, use_container_width=True, height=440, hide_index=True)

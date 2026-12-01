@@ -1,27 +1,10 @@
-"""
-core/targets.py -- benchmark targets for the bottleneck analysis.
-
-The authoritative source is the database table ``dim_target``.  A small
-POLICY_OVERRIDES map lets an official policy value win over the data-derived
-"historical best" value that ``dim_target`` stores for most metrics.
-
-Every metric carries a ``direction``:
-    "lower"  -> being BELOW the target is good   (losses, import dependence)
-    "higher" -> being ABOVE the target is good   (RE share, gas self-sufficiency)
-
-``gap`` is always reported as **favourable-positive**:
-    gap > 0  -> the target is met (surplus / head-room)
-    gap < 0  -> the target is missed by |gap|
-so a single rule works for both directions and the KPI cards can never show a
-"green" badge for a missed target.
-"""
+"""benchmark targets for the bottleneck analysis."""
 
 from __future__ import annotations
 
 import pandas as pd
 
-# ── Policy targets that should beat the data-derived value in dim_target ──────
-# ARE Policy 2019 sets a 30% renewable share target for 2030.
+# Policy targets that should beat the data-derived value in dim_target ARE Policy
 POLICY_OVERRIDES = {
     "re_share_pct": {
         "target": 30.0,
@@ -33,7 +16,7 @@ POLICY_OVERRIDES = {
     },
 }
 
-# ── Which metric feeds which KPI, plus its dashboard metadata ────────────────
+# Which metric feeds which KPI, plus its dashboard metadata
 KPI_SPEC = [
     {
         "key": "losses_pct",
@@ -137,13 +120,7 @@ def fallback_targets() -> dict:
 
 
 def load_targets() -> dict:
-    """
-    Return ``{metric: {target, label, direction, unit, source, notes, best_year}}``.
-
-    Reads ``dim_target`` and overlays ``POLICY_OVERRIDES``.  Falls back to the
-    built-in table if the query fails, so the dashboard never dies on a missing
-    benchmark row.
-    """
+    """Return ``{metric: {target, label, direction, unit, source, notes, best_year}}``."""
     targets = fallback_targets()
 
     try:
@@ -196,12 +173,7 @@ def target_for(targets: dict, metric: str) -> dict:
 
 
 def signed_gap(actual: float, target: float, direction: str) -> float:
-    """
-    Favourable-positive gap in the metric's own unit.
-
-    lower-better  : target - actual   (actual below target -> positive)
-    higher-better : actual - target   (actual above target -> positive)
-    """
+    """Favourable-positive gap in the metric's own unit."""
     if actual is None or target is None:
         return 0.0
     if str(direction).lower() == "lower":
@@ -210,13 +182,7 @@ def signed_gap(actual: float, target: float, direction: str) -> float:
 
 
 def achievement_pct(actual: float, target: float, direction: str) -> float:
-    """
-    How much of the target is achieved, as a percentage (100% == on target).
-
-    For lower-better metrics a smaller actual is better, so achievement is
-    ``target / actual``.  For higher-better it is ``actual / target``.
-    Clamped to 0..200 so a single wild year cannot flatten the whole scale.
-    """
+    """How much of the target is achieved, as a percentage (100% == on target)."""
     try:
         a, t = float(actual), float(target)
     except (TypeError, ValueError):
@@ -236,12 +202,7 @@ def on_track(actual: float, target: float, direction: str) -> bool:
 
 
 def severity(gap_pp: float, unit: str = "%") -> dict:
-    """
-    Classify a favourable-positive gap into a severity band.
-
-    Only *missed* targets (negative gap) can be severe; a met target is
-    'achieved' or better.
-    """
+    """Classify a favourable-positive gap into a severity band."""
     g = float(gap_pp or 0.0)
     if g >= 10:
         return {"key": "exceeding", "label": "Exceeding target", "color": "#10B981",

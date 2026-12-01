@@ -1,11 +1,4 @@
-"""
-core/year_filter.py -- Global Year Range Filter Management.
-
-Manages the active starting and ending year filter across all dashboards.
-- Historical dashboards (Home, Q6, Q9) apply both start_year and end_year.
-- Predicted / Forecast dashboards (Q1, Q2, Q3, Q4, Q5, Q7, Q8, Q10) only update
-  their starting year (start_year), keeping the forecast horizon (up to 2035) active.
-"""
+"""Global Year Range Filter Management."""
 
 from __future__ import annotations
 
@@ -34,10 +27,7 @@ def get_default_range() -> Tuple[int, int]:
 
 
 def get_year_filter() -> Tuple[int, int]:
-    """Return the currently active (start_year, end_year) tuple.
-    
-    Checks st.session_state first, then persistent JSON file, then DB bounds.
-    """
+    """Return the currently active (start_year, end_year) tuple."""
     min_yr, max_yr = _get_db_bounds()
 
     # 1. Check session state
@@ -119,10 +109,7 @@ def is_filter_active() -> bool:
 
 
 def filter_historical_df(df: pd.DataFrame, year_col: str = "calendar_year") -> pd.DataFrame:
-    """Filter historical DataFrame to [start_year, end_year].
-    
-    If the year column is missing or DataFrame is empty, returns original df.
-    """
+    """Filter historical DataFrame to [start_year, end_year]."""
     if df is None or df.empty:
         return df
 
@@ -146,11 +133,7 @@ def filter_historical_df(df: pd.DataFrame, year_col: str = "calendar_year") -> p
 
 
 def filter_predicted_df(df: pd.DataFrame, year_col: str = "calendar_year") -> pd.DataFrame:
-    """Filter predicted/forecast DataFrame so starting year is >= start_year.
-    
-    Crucial: Does NOT filter by end_year so that future forecasted / predicted
-    data (e.g. up to 2035) remains intact and accessible.
-    """
+    """Filter predicted/forecast DataFrame so starting year is >= start_year."""
     if df is None or df.empty:
         return df
 

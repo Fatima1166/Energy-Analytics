@@ -1,16 +1,4 @@
-"""
-Export the live MySQL energy database to a SQLite file for free hosting.
-
-Streamlit Community Cloud has no database server and a read-only filesystem
-(only /tmp is writable), so the whole dataset ships with the repo as a single
-`energy.db` SQLite file.  This script reads every BASE TABLE from the local
-MySQL instance (the source of truth -- the committed .sql dump is incomplete)
-and writes it into SQLite.  Views are skipped because no dashboard query uses
-them.
-
-Usage:
-    python -m scripts.export_sqlite
-"""
+"""Export the live MySQL energy database to a SQLite file for free hosting."""
 
 import os
 import sqlite3
@@ -18,7 +6,7 @@ import sqlite3
 import mysql.connector
 import pandas as pd
 
-# --- Source (local MySQL, same defaults as config/database.py) --------------
+# Source (local MySQL, same defaults as config/database.py)
 MYSQL = dict(
     host=os.getenv("DB_HOST", "127.0.0.1"),
     user=os.getenv("DB_USER", "root"),
@@ -27,7 +15,7 @@ MYSQL = dict(
     port=int(os.getenv("DB_PORT", 3306)),
 )
 
-# --- Destination -----------------------------------------------------------
+# Destination
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_PATH = os.path.join(ROOT, "energy.db")
 

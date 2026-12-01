@@ -1,18 +1,4 @@
-"""
-dashboards/q10_resource_allocation/charts.py -- visuals for Optimal Resource
-Allocation for Sustainable Development (question 10).
-
-Five plain charts, each answering one part of the question:
-V1  How the power is split          -- grouped bars, the base-year mix vs the plan
-V2  What the priorities buy         -- cost and CO2 across the whole sweep
-V3  What moves, source by source    -- diverging bars (+/- vs the base-year mix)
-V4  Is the plan more sustainable?   -- butterfly bars, 0-100 on six things
-V5  The cost-CO₂ trade-off shape    -- scatter of every plan, one dot per priority
-
-Presentation-only ("dumb"): core/resource_allocation.py pre-computes every
-number; these functions only draw.  Every visual sits in a half-width row, so
-side margins are sized to the longest label and legends stay small.
-"""
+"""visuals for Optimal Resource Allocation for Sustainable Development (question 10)."""
 
 from __future__ import annotations
 
@@ -26,7 +12,7 @@ from core.cost_forecast import COST_TECHS, TECH_COLORS
 
 from .config import PLAN_WORD, bau_word, tech_tick, tech_word
 
-# ═══════════════════════════ shared dark theme ═══════════════════════════════
+# shared dark theme
 
 _AXIS = "#2A2F3A"
 _TICK = "#8B95A7"
@@ -71,7 +57,7 @@ def _empty(fig, msg="Nothing to show", **kw):
     return _dark_theme(fig, **kw)
 
 
-# ═══════════════ V1 -- the split: base-year mix vs plan (grouped bars) ════════════
+# V1 -- the split: base-year mix vs plan (grouped bars)
 
 def visual1_allocation_bars(
     allocation: pd.DataFrame,
@@ -79,8 +65,7 @@ def visual1_allocation_bars(
     factor_elec: float = 1.0,
     base_year: int = 2024,
 ) -> go.Figure:
-    """Two bars per resource: what the base-year mix would make, what the plan
-    makes.  The base-year label travels with the year the mix came from."""
+    """Two bars per resource: what the base-year mix would make, what the plan."""
     fig = go.Figure()
     if allocation is None or allocation.empty:
         return _empty(fig, "No allocation to show", height=390,
@@ -119,7 +104,7 @@ def visual1_allocation_bars(
     return fig
 
 
-# ═══════════════ V2 -- what the priorities buy (cost vs CO2) ═════════════════
+# V2 -- what the priorities buy (cost vs CO2)
 
 def visual2_tradeoff_lines(
     pareto: pd.DataFrame,
@@ -129,8 +114,7 @@ def visual2_tradeoff_lines(
     unit_em: str = "t",
     factor_em: float = 1.0,
 ) -> go.Figure:
-    """The same plan run from cheapest-first to cleanest-first, with the money
-    on the left axis and the CO2 on the right."""
+    """The same plan run from cheapest-first to cleanest-first, with the money."""
     fig = make_subplots(specs=[[{"secondary_y": True}]])
     if pareto is None or pareto.empty:
         base = go.Figure()
@@ -158,9 +142,7 @@ def visual2_tradeoff_lines(
 
     _dark_theme(fig, height=390,
                 x_title="What the plan favours (0 = cheapest, 1 = cleanest)")
-    # Short ticks: the emission axis is read in tonnes by default, and a seven
-    # or eight digit tick label would not fit the right side of a half-width
-    # chart.  "~s" keeps "24M" next to a title that says which unit is meant.
+    # Short ticks: the emission axis is read in tonnes by default, and a seven or eight
     fig.update_yaxes(title_text=f"Cost ({unit_cost})", secondary_y=False,
                      tickformat="~s", gridcolor=_AXIS,
                      tickfont=dict(size=11, color=_TICK))
@@ -170,7 +152,7 @@ def visual2_tradeoff_lines(
     return fig
 
 
-# ═══════════════ V3 -- what moves (diverging bars) ═══════════════════════════
+# V3 -- what moves (diverging bars)
 
 def visual3_shift_bars(
     allocation: pd.DataFrame,
@@ -178,8 +160,7 @@ def visual3_shift_bars(
     factor_elec: float = 1.0,
     base_year: int = 2024,
 ) -> go.Figure:
-    """Plan minus the base-year mix per resource: green grows one, red pulls one
-    back."""
+    """Plan minus the base-year mix per resource: green grows one, red pulls one."""
     fig = go.Figure()
     if allocation is None or allocation.empty:
         return _empty(fig, "No allocation to show", height=400,
@@ -213,7 +194,7 @@ def visual3_shift_bars(
     return fig
 
 
-# ═══════════════ V4 -- is the plan better? (butterfly bars) ══════════════════
+# V4 -- is the plan better?
 
 def visual4_sustainability_scorecard(radar: pd.DataFrame,
                                      base_year: int = 2024) -> go.Figure:
@@ -255,7 +236,7 @@ def visual4_sustainability_scorecard(radar: pd.DataFrame,
     return fig
 
 
-# ═══════════════ V5 -- the cost-CO₂ trade-off shape (scatter) ════════════════
+# V5 -- the cost-CO₂ trade-off shape (scatter)
 
 def visual5_tradeoff_scatter(
     pareto: pd.DataFrame,
@@ -265,12 +246,7 @@ def visual5_tradeoff_scatter(
     unit_em: str = "t",
     factor_em: float = 1.0,
 ) -> go.Figure:
-    """Every priority's plan as one dot on a cost × CO₂ plane, cheapest-first
-    to cleanest-first.  The line joins the frontier; the reader's pick is
-    ringed.  V2 shows the same sweep as two independent lines against
-    priority; this shows what a plan actually costs against what it pollutes,
-    so the shape of the trade-off (knee, flat stretch, sharp bend) is visible.
-    """
+    """Every priority's plan as one dot on a cost × CO₂ plane, cheapest-first."""
     fig = go.Figure()
     if pareto is None or pareto.empty:
         return _empty(fig, "No sweep to plot", height=390,

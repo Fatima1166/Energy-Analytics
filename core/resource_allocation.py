@@ -1,38 +1,4 @@
-"""
-core/resource_allocation.py -- question 10:
-"What is optimal resource allocation for sustainable development?"
-
-The analysis engine behind the Optimal Resource Allocation dashboard.  It
-answers the question with a transparent, solver-free constrained allocation:
-
-    Given the modelled horizon-year generation requirement, split it across
-    the seven production technologies so that a three-pillar sustainability
-    utility -- least cost, least carbon, least import dependence -- is
-    maximised, subject to real resource ceilings (domestic gas availability,
-    historical coal/LNG import logistics, hydro & nuclear build limits).
-
-Method
-------
-1. Technology profiles: purchase cost (US$/MWh, reused from the Q7 cost
-   anchors), CO2 intensity (t/MWh, overridable from dim_emission_factor),
-   import dependence of the fuel chain, capacity factor.
-2. Utility(tech) = w_cost·(1−costₙ) + w_carbon·(1−co2ₙ) + w_security·(1−impₙ),
-   with min-max normalisation across technologies and analyst weights
-   normalised to sum to 1.
-3. Shares are drawn proportional to Utility^pressure (pressure concentrates
-   the allocation towards the best-scoring resources), then a water-filling
-   loop clamps every technology to its resource ceiling and re-spreads the
-   remainder over the still-unconstrained pool.  Anything that still cannot
-   be served inside the ceilings is reported as an honest shortfall.
-4. The same requirement is allocated the way things stand today (BAU) -- the
-   last reported mix frozen forward -- so every output carries a
-   last-mix -> plan delta.
-5. A sweep from pure-cost to pure-carbon shows what each priority costs and
-   emits, and the plan is then scored on six plain things against that mix.
-
-Pure functions: no Streamlit, no MySQL.  Base units GWh, US$, t, BCF, MW;
-display conversion happens at render time via core.units.
-"""
+"""What is optimal resource allocation for sustainable development?"."""
 
 from __future__ import annotations
 
@@ -44,12 +10,12 @@ import pandas as pd
 
 from core.cost_forecast import COST_TECHS, unit_cost
 
-# ══════════════════════════════ constants ═══════════════════════════════════
+# constants
 
 HISTORY_END = 2024
 HORIZON = 2035
 
-# ── Dynamic year calculation based on database content ─────────────────────
+# Dynamic year calculation based on database content
 def _get_dynamic_years():
     """Get latest year from database and compute forecast horizon dynamically."""
     try:
@@ -78,15 +44,13 @@ GEN_COLS = {
     "Gas": "gen_gas_gwh",
 }
 
-# Cradle-to-grave CO2 intensity, t CO2 per MWh (IPCC AR5 median lifecycle
-# values; overridden per technology when dim_emission_factor has a match).
+# Cradle-to-grave CO2 intensity, t CO2 per MWh (IPCC AR5 median lifecycle values
 CO2_T_PER_MWH: Dict[str, float] = {
     "Hydro": 0.024, "Solar": 0.041, "Wind": 0.011, "Other RE": 0.030,
     "Nuclear": 0.012, "Coal": 0.900, "Gas": 0.440,
 }
 
-# Share of each fuel chain that must be imported (Thar coal ~3% logistics,
-# RLNG-dominated gas system ~50% imported as of the reported era).
+# Share of each fuel chain that must be imported (Thar coal ~3% logistics
 IMPORT_DEPENDENCE: Dict[str, float] = {
     "Hydro": 0.0, "Solar": 0.0, "Wind": 0.0, "Other RE": 0.0,
     "Nuclear": 0.35, "Coal": 0.97, "Gas": 0.50,
@@ -98,12 +62,10 @@ CAPACITY_FACTOR: Dict[str, float] = {
     "Nuclear": 0.75, "Coal": 0.70, "Gas": 0.55,
 }
 
-# 1 BCF natural gas burns to ~301.9 GWh thermal; at a 53% combined-cycle
-# efficiency the delivered electricity is ~150 GWh per BCF.
+# 1 BCF natural gas burns to ~301.9 GWh thermal
 GWH_PER_BCF_GAS = 150.0
 
-# Ceiling multiples -- how far each resource may stretch beyond its reported
-# era anchor before the water-filling loop clamps it.
+# Ceiling multiples -- how far each resource may stretch beyond its reported era
 CEILING_RULES = {
     "Hydro":   ("hist_max", 1.30),     # Indus flow + existing pipeline
     "Solar":   ("hist_max", 6.00),     # fastest build-out headroom
@@ -115,7 +77,7 @@ CEILING_RULES = {
 }
 
 
-# ═════════════════════════ helpers ══════════════════════════════════════════
+# helpers
 
 def _num(value, default: float = 0.0) -> float:
     try:
@@ -126,11 +88,7 @@ def _num(value, default: float = 0.0) -> float:
 
 
 def _reading(value) -> float:
-    """A history value the source wrote, else NaN.
-
-    Used for the generation base: a NULL cell is an unreported year, not a year
-    that reported zero, and the two must not share the same label.
-    """
+    """A history value the source wrote, else NaN."""
     try:
         out = float(value)
     except (TypeError, ValueError):
@@ -146,8 +104,7 @@ def _minmax(series: pd.Series) -> pd.Series:
 
 
 def co2_factors(ef_df: Optional[pd.DataFrame]) -> Dict[str, float]:
-    """Lifecycle CO2 intensities, overridden by DB emission factors when the
-    fuel_type vocabulary matches a technology."""
+    """Lifecycle CO2 intensities, overridden by DB emission factors when the."""
     out = dict(CO2_T_PER_MWH)
     if ef_df is None or ef_df.empty:
         return out
@@ -162,7 +119,7 @@ def co2_factors(ef_df: Optional[pd.DataFrame]) -> Dict[str, float]:
     return out
 
 
-# ══════════════════════════ technology profiles ══════════════════════════════
+# technology profiles
 
 def build_profiles(hist: pd.DataFrame, fuel_infl: float,
                    ef: Dict[str, float], year: int = HORIZON) -> pd.DataFrame:
@@ -176,9 +133,7 @@ def build_profiles(hist: pd.DataFrame, fuel_infl: float,
             "import_dep": IMPORT_DEPENDENCE.get(tech, 0.0),
             "cf": CAPACITY_FACTOR.get(tech, 0.4),
             "hist_gwh": _num(hist[GEN_COLS[tech]].max()) if GEN_COLS[tech] in hist.columns else 0.0,
-            # Last reported reading for the technology -- NaN when the column is
-            # never filled (other renewables), so it contributes nothing rather
-            # than a fake zero.
+            # Last reported reading for the technology -- NaN when the column is never filled
             "gen_last": (_reading(hist.iloc[-1][GEN_COLS[tech]])
                          if GEN_COLS[tech] in hist.columns else float("nan")),
             "gen_year": (int(hist.iloc[-1]["calendar_year"])
@@ -192,8 +147,7 @@ def resource_ceiling(tech: str, prof_row: pd.Series,
     """Absolute GWh ceiling for one technology from the documented rules."""
     rule = CEILING_RULES.get(tech, ("hist_max", 2.0))
     if rule[0] == "domestic_bcf":
-        # Domestic fields plus the RLNG logistics that already serve the gas
-        # system: never below the reported-era run stretched by 25%.
+        # Domestic fields plus the RLNG logistics that already serve the gas system: never
         hist_floor = max(_num(prof_row["hist_gwh"]),
                          _num(prof_row["gen_last"], 0.0), 1.0)
         return max(domestic_gas_bcf * GWH_PER_BCF_GAS, hist_floor * 1.25)
@@ -201,7 +155,7 @@ def resource_ceiling(tech: str, prof_row: pd.Series,
     return base * float(rule[1])
 
 
-# ═════════════════════════ utility & allocation ══════════════════════════════
+# utility & allocation
 
 def utilities(profiles: pd.DataFrame, w_cost: float, w_carbon: float,
               w_security: float) -> pd.Series:
@@ -218,11 +172,7 @@ def utilities(profiles: pd.DataFrame, w_cost: float, w_carbon: float,
 
 def water_fill(demand_gwh: float, util: pd.Series, caps: pd.Series,
                pressure: float) -> Dict[str, float]:
-    """
-    Shares proportional to utility^pressure, clamped by ceilings with the
-    remainder re-spread over the unconstrained pool.  Returns tech -> GWh and
-    an implicit shortfall when the ceilings cannot absorb the demand.
-    """
+    """Shares proportional to utility^pressure, clamped by ceilings with the."""
     pool = list(util.index)
     alloc = {}
     remaining = float(demand_gwh)
@@ -273,14 +223,12 @@ def score_frame(alloc: Dict[str, float], profiles: pd.DataFrame,
     }
 
 
-# ═══════════════════════ what each priority buys ═══════════════════════════
+# what each priority buys
 
 def pareto_frontier(demand_gwh: float, profiles: pd.DataFrame,
                     caps: pd.Series, util_cost_carbon: pd.Series,
                     steps: int = 21, pressure: float = DEFAULT_PRESSURE) -> pd.DataFrame:
-    """Sweep theta = pure cost (0) -> pure carbon (1); record (cost, CO2).
-    Values stay in base units (US$, t) so the page converts them once, at draw
-    time, like every other frame this engine returns."""
+    """Sweep theta = pure cost (0) -> pure carbon (1); record (cost, CO2)."""
     names = list(profiles["technology"])
     wn = _minmax(profiles["cost_usd_mwh"]).set_axis(names)
     en = _minmax(profiles["co2_t_mwh"]).set_axis(names)
@@ -294,15 +242,13 @@ def pareto_frontier(demand_gwh: float, profiles: pd.DataFrame,
     return pd.DataFrame(rows)
 
 
-# ══════════════════════════ how each way scores ═════════════════════════════
+# how each way scores
 
 RE_POLICY_TARGET_PCT = 60.0   # ARE-style renewable benchmark for the scorecard
 
 
 def radar_frame(bau: dict, opt: dict) -> pd.DataFrame:
-    """Six plain things, scored 0-100 for the last reported mix and for the
-    plan. Fixed references keep the two ways on one comparable scale. The
-    dimension names are what the reader sees on the chart."""
+    """Six plain things, scored 0-100 for the last reported mix and for the."""
     def _s(score: dict) -> dict:
         gen_mwh = max(score["gen_gwh"], 1.0) * 1000.0
         cost_per_mwh = score["cost_usd"] / gen_mwh
@@ -321,7 +267,7 @@ def radar_frame(bau: dict, opt: dict) -> pd.DataFrame:
                          "optimal": list(o.values())})
 
 
-# ══════════════════════════ master data builder ══════════════════════════════
+# master data builder
 
 def build_allocation_data(
     re_df: pd.DataFrame,
@@ -341,9 +287,7 @@ def build_allocation_data(
     h = h.dropna(subset=["calendar_year"]).sort_values("calendar_year")
     h = h.reset_index(drop=True)
 
-    # The mix the plan is measured against comes from the latest year that
-    # genuinely reported generation -- 2024 when it did, an earlier year when it
-    # did not -- and that year is returned so the page can label it correctly.
+    # The mix the plan is measured against comes from the latest year that genuinely
     base, base_year = {}, 0
     for idx in range(len(h) - 1, -1, -1):
         row = h.iloc[idx]
@@ -353,8 +297,7 @@ def build_allocation_data(
             base = {k: v for k, v in vals.items() if not math.isnan(v)}
             base_year = int(row["calendar_year"])
             break
-    # Demand on the same year as the mix, so the growth span and the base it
-    # compounds from are one reading, not two different years.
+    # Demand on the same year as the mix, so the growth span and the base it compounds
     total_base = float(sum(base.values())) if base else 0.0
     if "demand_gwh" in h.columns and base_year:
         d = _reading(h.loc[h["calendar_year"] == base_year, "demand_gwh"].iloc[0])
@@ -373,9 +316,7 @@ def build_allocation_data(
         g["production_bcf"] = pd.to_numeric(g["production_bcf"], errors="coerce")
         g = g.dropna(subset=["production_bcf"])
         if not g.empty:
-            # The last year gas was actually reported -- filling the tail with
-            # zeros would plan national supply on a production the record never
-            # claims.
+            # The last year gas was actually reported -- filling the tail with zeros would plan
             last_gas = float(g["production_bcf"].iloc[-1])
             gas_reported_year = int(g["calendar_year"].iloc[-1])
             # Domestic fields are depleting: plan on the reported trend floor.

@@ -1,17 +1,4 @@
-"""
-dashboards/q8_sustainable_strategy/charts.py -- visuals for Question 8
-("What optimal strategy may be opted to make energy development sustainable?").
-
-Four figures, one job each:
-V1  Where we stand      -- four pillars, latest score against ten years earlier
-V2  What each option buys per dollar, funded and deferred in one ranking
-V3  The measures behind each pillar -- one heat-map, latest reported year
-V4  What the recommended package adds to each pillar
-V5  How much the next bn of spend actually buys -- budget-to-score curve
-
-Presentation-only ("dumb"): core/sustainability_engine.py pre-computes every
-value; these functions only draw.
-"""
+"""visuals for Question 8 ("What optimal strategy may be opted to make energy development."""
 
 from __future__ import annotations
 
@@ -23,7 +10,7 @@ import plotly.graph_objects as go
 
 from .config import PILLAR_COLOURS
 
-# ═══════════════════════════ shared dark theme ═══════════════════════════════
+# shared dark theme
 
 _AXIS = "#2A2F3A"
 _TICK = "#8B95A7"
@@ -65,12 +52,10 @@ def _empty(fig, msg="Nothing to show", **kw):
     return _dark_theme(fig, **kw)
 
 
-# ═══════════════ V1 -- where we stand (grouped bars, latest vs 10 yrs back) ══
+# V1 -- where we stand (grouped bars, latest vs 10 yrs back)
 
 def visual1_pillar_scorecard(scorecard: pd.DataFrame) -> go.Figure:
-    """Four pillars, two bars each: the latest score and the score ten years
-    earlier.  Each pillar carries the year it was last reported and how many
-    measures stand behind it, because those differ a lot."""
+    """Four pillars, two bars each: the latest score and the score ten years."""
     fig = go.Figure()
     if scorecard is None or scorecard.empty:
         return _empty(fig, "No pillar history to compare", height=400,
@@ -102,19 +87,12 @@ def visual1_pillar_scorecard(scorecard: pd.DataFrame) -> go.Figure:
     return fig
 
 
-# ═══════════════ V2 -- what each option buys per dollar (h-bars) ════════════
+# V2 -- what each option buys per dollar (h-bars)
 
 def visual2_value_ranking(ranked: pd.DataFrame, chosen_ids: set,
                           unit_cost: str = "USD bn",
                           factor_cost: float = 1e-9) -> go.Figure:
-    """Every option ranked by what it adds per unit of money a year, split into
-    the ones the budget pays for and the ones it does not.
-
-    The ranking yardstick stays "per $bn" -- one measure costs $0.2bn to $3bn, so
-    any smaller unit turns the bars into decimals.  The cost inside the hover is
-    still shown in whatever unit the slicer asks for (`per_unit` is one USD bn
-    expressed in that unit).
-    """
+    """Every option ranked by what it adds per unit of money a year, split into."""
     fig = go.Figure()
     if ranked is None or ranked.empty:
         return _empty(fig, "No options to rank", height=460,
@@ -150,7 +128,7 @@ def visual2_value_ranking(ranked: pd.DataFrame, chosen_ids: set,
     return fig
 
 
-# ═══════════════ V3 -- the measures behind each pillar (heat-map) ═══════════
+# V3 -- the measures behind each pillar (heat-map)
 
 _MEASURE_WORDS = {
     "imp_dep": "Bought from abroad kept low",
@@ -166,9 +144,7 @@ _MEASURE_WORDS = {
 
 def visual3_measure_heatmap(ind_w: pd.DataFrame, pillars_now: dict,
                             seen: dict) -> go.Figure:
-    """One cell per measure: the score it got in the pillar's latest reported
-    year.  A pillar is the average of its own cells, so the low cells are what
-    hold it down.  A measure with no score is left blank, not painted zero."""
+    """One cell per measure: the score it got in the pillar's latest reported."""
     fig = go.Figure()
     # one shared column list: each pillar's measures, in pillar order
     all_cols = []
@@ -185,8 +161,7 @@ def visual3_measure_heatmap(ind_w: pd.DataFrame, pillars_now: dict,
         row = hit.iloc[0]
         vals, yrs = [], []
         for c in all_cols:
-            # np.nan keeps the whole z matrix numeric; a None in the row would
-            # turn it into an object array the Heatmap rejects.
+            # np.nan keeps the whole z matrix numeric
             keep = c.startswith(f"sc_{p}_") and pd.notna(row[c])
             vals.append(float(row[c]) if keep else np.nan)
             yrs.append(yr if keep else None)
@@ -205,9 +180,7 @@ def visual3_measure_heatmap(ind_w: pd.DataFrame, pillars_now: dict,
         customdata=custom,
         colorscale=[[0.0, "#EF4444"], [0.5, "#F59E0B"], [1.0, "#10B981"]],
         zmin=0, zmax=100,
-        # np.nan cells render blank on their own -- this Plotly build has
-        # neither nan_color nor a cell line property (same 5.24 limit as the
-        # polar/gauge gaps), so the dark x/y gaps do the separating instead.
+        # np.nan cells render blank on their own -- this Plotly build has neither nan_color
         xgap=2, ygap=3,
         text=[[f"{v:.0f}" if np.isfinite(v) else "" for v in r] for r in rows],
         texttemplate="%{text}",
@@ -217,8 +190,7 @@ def visual3_measure_heatmap(ind_w: pd.DataFrame, pillars_now: dict,
                       "%{customdata}<extra></extra>",
         showscale=False,
     ))
-    # The four pillar groups read from the column order and the hover; a
-    # numeric separator line would not anchor on a categorical axis.
+    # The four pillar groups read from the column order and the hover
     _dark_theme(fig, height=420, y_title="Pillar (its score out of 100)",
                 x_title="Measure inside the pillar (its score, same year)")
     fig.update_layout(margin=dict(l=56, r=24, t=45, b=110))
@@ -227,7 +199,7 @@ def visual3_measure_heatmap(ind_w: pd.DataFrame, pillars_now: dict,
     return fig
 
 
-# ═══════════════ V4 -- what the package adds to each pillar ═════════════════
+# V4 -- what the package adds to each pillar
 
 def visual4_pillar_gain(gain: pd.DataFrame, horizon: int) -> go.Figure:
     """Points the recommended package adds over doing nothing, pillar by pillar."""
@@ -241,8 +213,7 @@ def visual4_pillar_gain(gain: pd.DataFrame, horizon: int) -> go.Figure:
                            for p in gain["pillar_key"]]),
         text=[f"{v:+.1f}" for v in gain["gain"]], textposition="outside",
         textfont=dict(size=11, family="JetBrains Mono, monospace", color="#E2E8F0"),
-        # a plain list keeps the two numbers numeric next to the text note;
-        # np.stack would cast the whole row to strings
+        # a plain list keeps the two numbers numeric next to the text note
         customdata=[[float(b), float(o), str(n)] for b, o, n in
                     zip(gain["bau"], gain["optimal"], gain["capped"])],
         hovertemplate="<b>%{x}</b><br>Adds: %{y:+.1f} points<br>"
@@ -258,14 +229,11 @@ def visual4_pillar_gain(gain: pd.DataFrame, horizon: int) -> go.Figure:
     return fig
 
 
-# ═════════════════════ V5 -- budget vs score (diminishing returns) ═════════
+# V5 -- budget vs score (diminishing returns)
 
 def visual5_budget_curve(curve: pd.DataFrame,
                          current_budget: float) -> go.Figure:
-    """Composite score at the horizon, drawn against the yearly budget that
-    bought it.  The curve is steep while the money is still buying real
-    strategies and flattens once the good ones are all funded — the shape
-    tells the reader where the next bn stops helping."""
+    """Composite score at the horizon, drawn against the yearly budget that."""
     fig = go.Figure()
     if curve is None or curve.empty or curve["composite_at_horizon"].isna().all():
         return _empty(fig, "No budgets produce a projection", height=380,

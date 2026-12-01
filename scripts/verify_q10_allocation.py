@@ -1,12 +1,4 @@
-"""
-scripts/verify_q10_allocation.py -- run the Q10 allocation optimiser against MySQL.
-
-Standalone verification and audit trail for Question 10:
-"What is optimal resource allocation for sustainable development?"
-
-Usage:
-    .venv\\Scripts\\python.exe scripts\\verify_q10_allocation.py
-"""
+"""run the Q10 allocation optimiser against MySQL."""
 
 from __future__ import annotations
 
@@ -138,8 +130,7 @@ def main() -> int:
             print("  [OK] cost rises as the plan tilts to cleanest-first")
         else:
             print("  [WARN] the sweep's cost ordering looks inverted -- review")
-        # The sweep must hand back base units (US$, t); the page converts them
-        # once.  A pre-scaled column here would be multiplied a second time.
+        # The sweep must hand back base units (US$, t); the page converts them once.
         if po["cost_usd"].max() < 1e6 or po["co2_t"].max() < 1e3:
             print("  [FAIL] the priority sweep is not in base units")
             ok = False

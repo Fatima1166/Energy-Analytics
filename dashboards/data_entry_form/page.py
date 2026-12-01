@@ -1,14 +1,4 @@
-"""
-dashboards/data_entry_form/page.py -- Professional Data Entry & Management Form.
-
-Features:
-- Add new year data (sequential validation only)
-- Edit any existing year's data
-- Delete first or latest year only (no mid-year deletion)
-- Restore deleted year data
-- All database tables covered
-- Professional dark theme, minimal icons
-"""
+"""Professional Data Entry & Management Form."""
 
 from __future__ import annotations
 
@@ -38,7 +28,7 @@ from core.year_filter import (
 )
 
 
-# ── CSS ───────────────────────────────────────────────────────────────────────
+# CSS
 
 _CSS = """
 <style>
@@ -98,7 +88,7 @@ _CSS = """
 </style>
 """
 
-# ── Dimension helpers ─────────────────────────────────────────────────────────
+# Dimension helpers
 
 def _fetch_dim(table: str, id_col: str, name_col: str) -> list[tuple]:
     from config.database import get_connection
@@ -114,17 +104,10 @@ def _get_sources(): return _fetch_dim('dim_energy_source', 'source_id', 'source_
 def _get_provinces(): return _fetch_dim('dim_province', 'province_id', 'province_name')
 def _get_sectors(): return _fetch_dim('dim_sector', 'sector_id', 'sector_name')
 
-# ── Sidebar ───────────────────────────────────────────────────────────────────
+# Sidebar
 
 def _parse_csv_for_year(df: pd.DataFrame) -> dict:
-    """Parse uploaded CSV and extract data for a single year.
-    
-    Expects CSV with columns like:
-    - year (required) or fiscal_year
-    - Field names matching database column names OR common aliases
-    
-    Returns dict mapping field names to values.
-    """
+    """Parse uploaded CSV and extract data for a single year."""
     if df.empty:
         return {}
     
@@ -227,8 +210,7 @@ def _parse_csv_for_year(df: pd.DataFrame) -> dict:
                         # If conversion fails, skip this field
                         pass
     
-    # Handle breakdown tables (by_source, by_sector, by_province)
-    # These would be columns like: supply_source_1, cons_source_1, sector_cons_1, etc.
+    # Handle breakdown tables (by_source, by_sector, by_province) These would be
     for col in df.columns:
         if col.startswith('supply_source_'):
             try:
@@ -342,7 +324,7 @@ def sidebar() -> None:
         f'{summary["first_year"]} – {summary["latest_year"]}</div>',
         unsafe_allow_html=True)
 
-# ── Render ────────────────────────────────────────────────────────────────────
+# Render
 
 def _mode_header(mode: str, year: int) -> None:
     if mode == "add":
@@ -385,7 +367,7 @@ def _form_inputs(existing: dict, label: str = "") -> dict:
     csv_data = st.session_state.get("csv_import_data", {}) or {}
     merged_data = {**existing, **csv_data}
     
-    # ── Section 1: Energy Overview ──
+    # Section 1: Energy Overview
     st.markdown(
         '<div class="de-section"><div class="de-section-title">Energy Overview (TOE)</div>',
         unsafe_allow_html=True)
@@ -433,7 +415,7 @@ def _form_inputs(existing: dict, label: str = "") -> dict:
             step=1000.0, format="%.0f")
     st.markdown('</div>', unsafe_allow_html=True)
 
-    # ── Section 2: Electricity Generation ──
+    # Section 2: Electricity Generation
     st.markdown(
         '<div class="de-section"><div class="de-section-title">Electricity Generation (GWh / MW)</div>',
         unsafe_allow_html=True)
@@ -473,7 +455,7 @@ def _form_inputs(existing: dict, label: str = "") -> dict:
             help="Stored in fact_td_losses (GWh); distinct from T&D Losses TOE above")
     st.markdown('</div>', unsafe_allow_html=True)
 
-    # ── Section 3: Renewable Energy Generation ──
+    # Section 3: Renewable Energy Generation
     st.markdown(
         '<div class="de-section"><div class="de-section-title">Renewable Energy Generation (GWh)</div>',
         unsafe_allow_html=True)
@@ -503,14 +485,14 @@ def _form_inputs(existing: dict, label: str = "") -> dict:
                                       step=100.0, format="%.0f")
     st.markdown('</div>', unsafe_allow_html=True)
 
-    # ── Section 3b: Primary Energy Total ──
+    # Section 3b: Primary Energy Total
     primary_energy_gwh = st.number_input(
         f"Total Primary Energy (GWh){label}", min_value=0.0,
         value=float(merged_data.get("primary_energy_gwh") or 0.0),
         step=1000.0, format="%.0f",
         help="Primary energy in GWh as stored in fact_renewable_energy.primary_energy_gwh")
 
-    # ── Section 4: Economic Indicators ──
+    # Section 4: Economic Indicators
     st.markdown(
         '<div class="de-section"><div class="de-section-title">Economic Indicators</div>',
         unsafe_allow_html=True)
@@ -533,7 +515,7 @@ def _form_inputs(existing: dict, label: str = "") -> dict:
                                         step=100000.0, format="%.0f")
     st.markdown('</div>', unsafe_allow_html=True)
 
-    # ── Section 5: Primary Energy Supply by Source ──
+    # Section 5: Primary Energy Supply by Source
     st.markdown(
         '<div class="de-section"><div class="de-section-title">Primary Energy Supply by Source (TOE)</div>',
         unsafe_allow_html=True)
@@ -549,7 +531,7 @@ def _form_inputs(existing: dict, label: str = "") -> dict:
                     step=1000.0, format="%.0f", key=f"ss_{sid}")
     st.markdown('</div>', unsafe_allow_html=True)
 
-    # ── Section 6: Final Consumption by Source ──
+    # Section 6: Final Consumption by Source
     st.markdown(
         '<div class="de-section"><div class="de-section-title">Final Energy Consumption by Source (TOE)</div>',
         unsafe_allow_html=True)
@@ -564,7 +546,7 @@ def _form_inputs(existing: dict, label: str = "") -> dict:
                     step=1000.0, format="%.0f")
     st.markdown('</div>', unsafe_allow_html=True)
 
-    # ── Section 7: Sector-wise Electricity Consumption ──
+    # Section 7: Sector-wise Electricity Consumption
     st.markdown(
         '<div class="de-section"><div class="de-section-title">Sector-wise Electricity Consumption (GWh)</div>',
         unsafe_allow_html=True)
@@ -580,7 +562,7 @@ def _form_inputs(existing: dict, label: str = "") -> dict:
                     step=100.0, format="%.0f")
     st.markdown('</div>', unsafe_allow_html=True)
 
-    # ── Section 8: Province-wise Electricity Consumption ──
+    # Section 8: Province-wise Electricity Consumption
     st.markdown(
         '<div class="de-section"><div class="de-section-title">Province-wise Electricity Consumption (GWh)</div>',
         unsafe_allow_html=True)
@@ -596,7 +578,7 @@ def _form_inputs(existing: dict, label: str = "") -> dict:
                     step=100.0, format="%.0f")
     st.markdown('</div>', unsafe_allow_html=True)
 
-    # ── Section 9: Gas Data ──
+    # Section 9: Gas Data
     st.markdown(
         '<div class="de-section"><div class="de-section-title">Gas Balance (BCF)</div>',
         unsafe_allow_html=True)
@@ -627,7 +609,7 @@ def _form_inputs(existing: dict, label: str = "") -> dict:
         help="Total cost of LNG imports in million USD (fact_lng_imports.imports_value_musd)")
     st.markdown('</div>', unsafe_allow_html=True)
 
-    # ── Section 10: Renewable Capacity ──
+    # Section 10: Renewable Capacity
     st.markdown(
         '<div class="de-section"><div class="de-section-title">Renewable Installed Capacity (MW)</div>',
         unsafe_allow_html=True)
@@ -693,7 +675,7 @@ def render() -> None:
 
     _mode_header(mode, year)
 
-    # ── FILTER mode: starting year & end year selection ──────────────────────
+    # FILTER mode: starting year & end year selection
 
     if mode == "filter":
         all_years = get_all_years()
@@ -772,7 +754,7 @@ def render() -> None:
 
         return
 
-    # ── DELETE / RESTORE modes: confirmation only, no form ───────────────────
+    # DELETE / RESTORE modes: confirmation only, no form
 
     if mode == "delete":
         existing = fetch_year_data(year)
@@ -838,7 +820,7 @@ def render() -> None:
                 st.rerun()
         return
 
-    # ── ADD / EDIT modes: full form ──────────────────────────────────────────
+    # ADD / EDIT modes: full form
 
     existing = fetch_year_data(year) if mode == "edit" else {}
     lbl = "" if mode == "add" else f" ({year})"
@@ -881,7 +863,7 @@ def render() -> None:
             st.session_state["de_result"] = {"success": success, "message": message}
             st.rerun()
 
-    # ── Show save result OUTSIDE the form (buttons/status inside a form raise) ──
+    # Show save result OUTSIDE the form (buttons/status inside a form raise)
     result = st.session_state.pop("de_result", None)
     if result:
         if result["success"]:
@@ -903,7 +885,7 @@ def render() -> None:
         '</div>',
         unsafe_allow_html=True)
 
-    # ── CSV Upload Section ────────────────────────────────────────────────────
+    # CSV Upload Section
     st.markdown("<hr>", unsafe_allow_html=True)
     
     with st.expander("📥 Upload CSV Data (Auto-fill Form)", expanded=False):
@@ -929,8 +911,7 @@ def render() -> None:
                     if csv_data:
                         # Store parsed data in session state for form prefill
                         st.session_state["csv_import_data"] = csv_data
-                        # Clear keyed widget states so breakdown inputs pick up new values
-                        # (Streamlit ignores value= for widgets whose key already has state)
+                        # Clear keyed widget states so breakdown inputs pick up new values (Streamlit
                         for k in list(st.session_state.keys()):
                             if k.startswith(("ss_", "cs_", "sc_", "pc_")):
                                 del st.session_state[k]

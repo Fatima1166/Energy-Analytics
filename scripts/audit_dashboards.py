@@ -1,18 +1,4 @@
-"""
-scripts/audit_dashboards.py -- audit all three dashboards against their questions.
-
-For each dashboard it:
-
-  1. reads the question it is supposed to answer (from dashboards/registry.py),
-  2. recomputes the headline claims INDEPENDENTLY with raw SQL + numpy,
-  3. runs the dashboard's own engine and compares the two,
-  4. cross-checks the dashboards against each other (they share fact tables, so
-     they must not contradict one another).
-
-Prints PASS / WARN / FAIL per check.  Run from the project root:
-
-    .venv\\Scripts\\python.exe scripts\\audit_dashboards.py
-"""
+"""audit all three dashboards against their questions."""
 
 from __future__ import annotations
 
@@ -92,9 +78,7 @@ def main() -> int:
     conn = connect()
     q = lambda sql: load(conn, sql)          # noqa: E731
 
-    # ══════════════════════════════════════════════════════════════════════
     section("A. RAW DATA REALITY (what the dashboards have to work with)")
-    # ══════════════════════════════════════════════════════════════════════
     re_raw = q(queries.Q_RENEWABLE_ENERGY)
     RE_COLS = ["gen_solar_gwh", "gen_wind_gwh", "gen_hydro_gwh",
                "gen_other_renewables_gwh", "gen_coal_gwh", "gen_gas_gwh",
@@ -138,10 +122,8 @@ def main() -> int:
     info(f"sector consumption total 2024      = "
          f"{pd.to_numeric(sec.loc[sec.calendar_year == 2024, 'consumption_gwh']).sum():,.0f} GWh")
 
-    # ══════════════════════════════════════════════════════════════════════
     section("B. Q2 -- 'What are the potential outcomes of installing renewable "
             "energy sources in different energy scenarios?'")
-    # ══════════════════════════════════════════════════════════════════════
     from config.settings import EMISSION_FACTORS, SCENARIOS
     from core.projections import (compare_all_scenarios, project_renewable,
                                   project_renewable_capacity)
@@ -159,10 +141,7 @@ def main() -> int:
          f"gas {gas_2024:,.0f} | nuclear {nuc_2024:,.0f} GWh | total {total_2024:,.0f} GWh")
     info(f"2024 demand_gwh column = {float(r2024['demand_gwh']):,.0f} GWh "
          f"= {float(r2024['demand_gwh']) / total_2024:.3f}x the generation columns")
-    # Q2's 2024 RE share is no longer hard-coded in the page -- it is computed
-    # live from fact_renewable_energy, so the meaningful check is the fossil-split
-    # constants projections.py assumes (below) and, after the engine runs, that
-    # the engine's own 2024 history share matches an independent raw sum.
+    # Q2's 2024 RE share is no longer hard-coded in the page -- it is computed live
     fossil_2024 = coal_2024 + gas_2024
     check("Q2 coal share of fossil 0.356 (projections.py split) vs real",
           0.356, coal_2024 / fossil_2024, tol=0.002, note="<- projections.py")
@@ -174,8 +153,7 @@ def main() -> int:
     row35 = proj[proj.calendar_year == 2035].iloc[0]
     row24 = proj[proj.calendar_year == 2024].iloc[0]
     row25 = proj[proj.calendar_year == 2025].iloc[0]
-    # The page now derives its RE share from this engine path; confirm the
-    # engine's 2024 history share equals an independent sum of the raw columns.
+    # The page now derives its RE share from this engine path
     check("Q2 2024 RE share computed live (engine history vs raw sum)",
           float(row24["re_share_pct"]), share_2024, tol=0.05, unit="%",
           note="<- was a stale hard-coded '40.95'; page now computes it live")
@@ -190,10 +168,6 @@ def main() -> int:
           tol=float(row24["fossil_gwh"]) * 0.05, unit="GWh",
           note="<- history uses reported generation, projection uses demand_gwh")
     # The reported->modelled basis CHANGES at the seam: history is the reported
-    # coal+gas mix, the first modelled year is a demand-based fossil residual
-    # (grid demand runs ~1.12x reported generation), so 2024->2025 CO2 steps up by
-    # design. That is an expected basis change, not a bug -- note it, then test the
-    # thing that must actually hold: a modelled year's CO2 equals its own fuel mix.
     co2_step = (float(row25["co2_t"]) / float(row24["co2_t"]) - 1) * 100
     warn("Q2 CO2 steps at the 2024->2025 history/projection seam",
          f"{co2_step:+.1f}% at the seam is expected: the projection is demand-based "
@@ -206,9 +180,7 @@ def main() -> int:
           float(row25["co2_t"]), co2_25, tol=1.0, unit="t",
           note="<- internal consistency of the projection, not a seam jump")
 
-    # independent recomputation of the 2035 demand, anchored where the engine
-    # anchors it: the LAST year that actually reported demand_gwh (2025), not the
-    # calendar-last row.  The old check wrongly compounded from the 2024 row.
+    # independent recomputation of the 2035 demand, anchored where the engine anchors
     _last_dem = (re_raw[["calendar_year", "demand_gwh"]].dropna()
                  .sort_values("calendar_year").iloc[-1])
     _base_dem_year = int(_last_dem["calendar_year"])
@@ -240,8 +212,7 @@ def main() -> int:
          f"({cagr_post:.2f}%/yr, 2019-2024). Q2 answers 'what if we install RE', not "
          f"'what will demand be' -- that is Q4's job. Documented assumption.")
 
-    # renewable capacity KPI: the per-source table stops in 2018, so both the
-    # "2024" baseline and the 2035 value the KPI shows are MODELLED.
+    # renewable capacity KPI: the per-source table stops in 2018, so both the "2024"
     cap = cap_raw
     last_cap_year = int(cap.calendar_year.max())
     cap_last = (cap[cap.calendar_year == last_cap_year]
@@ -271,20 +242,14 @@ def main() -> int:
     info("Q2 scenario comparison at 2035:")
     print(comp[["scenario", "re_share_pct", "co2_t", "co2_avoided_t",
                 "cum_lng_savings_musd"]].round(1).to_string(index=False))
-    # The Q2 page does NOT crown a single "best" scenario -- it puts all five
-    # side by side and lets the reader choose (and co2_avoided_t ties once fossil
-    # floors at zero, so a max-pick would be arbitrary anyway).  The honest
-    # structural checks are that every scenario is present and the RE-share
-    # ordering is the sensible one the reader sees.
+    # The Q2 page does NOT crown a single "best" scenario -- it puts all five side
     check("Q2 comparison lists all five scenarios", len(comp), 5,
           note="<- Baseline/Moderate/Accelerated/Solar-led/Wind-led")
     check("Q2 highest 2035 RE share is the Solar-led scenario",
           comp.sort_values("re_share_pct").iloc[-1]["scenario"], "Solar-led",
           note="<- the page shows all five, not a single 'best'")
 
-    # ══════════════════════════════════════════════════════════════════════
     section("C. Q3 -- 'What are the bottlenecks in achieving planned targets?'")
-    # ══════════════════════════════════════════════════════════════════════
     from core.bottleneck_metrics import build_dashboard_data as q3_build
     from core.targets import KPI_SPEC, load_targets
 
@@ -337,9 +302,7 @@ def main() -> int:
         info(f"{spec['key']:<20} {attrs}")
     info(f"Q3 ranking: {[r.get('short', r.get('key')) for r in data3.get('ranking', [])]}")
 
-    # ══════════════════════════════════════════════════════════════════════
     section("D. Q4 -- 'What is forecasted energy demand?'")
-    # ══════════════════════════════════════════════════════════════════════
     from core.demand_forecast import build_dashboard_data as q4_build
 
     data4 = q4_build(
@@ -358,13 +321,7 @@ def main() -> int:
           float(hist4.loc[hist4.calendar_year == 2024, "elec_grid_gwh"].iloc[0]),
           float(r2024["demand_gwh"]), tol=1.0, unit="GWh")
 
-    # Independent elasticity, mirroring the engine's DOCUMENTED model exactly --
-    # not the naive OLS this check used to run.  The engine (core.demand_forecast.
-    # fit_driver_model) fits ln(demand/pop) ~ ln(real GDP/head) + D over the
-    # 2012..2024 window, but (a) drops rows where demand/pop/GDP-per-head are
-    # missing or non-positive, (b) uses the *detected* reporting-basis break year
-    # (2023 for total final energy -- not 2019), and (c) drops the dummy when it is
-    # constant in the sample.  Reproducing that spec confirms the engine value.
+    # Independent elasticity, mirroring the engine's DOCUMENTED model exactly not
     from core.demand_forecast import detect_break, break_flags
     win = hist4[(hist4.calendar_year >= 2012) & (hist4.calendar_year <= 2024)].copy()
     for _c in ("total_final_toe", "population", "real_gdp_per_capita"):
@@ -400,8 +357,7 @@ def main() -> int:
 
     gp = data4["gap"]["imports"]
     gp35 = gp[gp.calendar_year == 2035].iloc[0]
-    # independent: log-linear trends of production and consumption over 2012-2018,
-    # then dependency = (consumption - production) / consumption
+    # independent: log-linear trends of production and consumption over 2012-2018, then
     gg = gas.copy()
     for c in ("production_bcf", "consumption_bcf"):
         gg[c] = pd.to_numeric(gg[c], errors="coerce")
@@ -423,9 +379,7 @@ def main() -> int:
     info("Q4 backtest (hold-out 2021-2024):")
     print(hold[["mape", "rmse", "bias", "n"]].round(2).to_string())
 
-    # ══════════════════════════════════════════════════════════════════════
     section("E. CROSS-DASHBOARD CONSISTENCY")
-    # ══════════════════════════════════════════════════════════════════════
     q4_grid_growth = data4["grows"]["elec_grid"]["Base"]["demand_growth_pct"]
     warn("'Future demand' differs by design: Q2 flat 2.5%/yr vs Q4 modelled growth",
          f"Not a contradiction: Q2 holds demand to one conservative 2.5%/yr baseline "
@@ -453,9 +407,7 @@ def main() -> int:
          f"{data4['kpis']['supply_gap']['gap_pct']:+.2f}% of supply "
          f"(different definitions: losses vs demand-vs-supply)")
 
-    # ══════════════════════════════════════════════════════════════════════
     section("SUMMARY")
-    # ══════════════════════════════════════════════════════════════════════
     failed = [r for r in RESULTS if r[0] == "FAIL"]
     warned = [r for r in RESULTS if r[0] == "WARN"]
     numeric = [r for r in RESULTS if r[0] in ("PASS", "FAIL")]

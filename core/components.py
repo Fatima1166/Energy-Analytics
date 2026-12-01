@@ -21,14 +21,14 @@ def kpi_card(title, value, unit, delta=None, delta_type="up",
 
 
 def conclusion_card(lines, title="Bottom Line"):
-    """Short closing takeaway shown at the end of a dashboard.
-
-    lines -- one or two short plain-English sentences. Each should restate
-    numbers the page has already computed, so the card closes the question
-    without adding a new claim.
-    """
+    """Short closing takeaway shown at the end of a dashboard."""
     if isinstance(lines, str):
         lines = [lines]
+    try:
+        from core.reporting import record_insights
+        record_insights(lines)
+    except Exception:
+        pass
     rows = "".join(
         '<div style="display:flex;align-items:flex-start;gap:8px;margin-top:5px;">'
         '<span style="color:#10B981;font-size:8px;line-height:2.2;">&#9679;</span>'
@@ -70,17 +70,7 @@ def impact_metric(icon_name, color, label, value, subtext):
 
 
 def dashboard_footer(scope_line, method_line, source_line, note=None, icon_name="data"):
-    """
-    Compact, data-driven footnote for the bottom of a dashboard.
-
-    `scope_line`   -- what the current view is showing (updates with the slicers)
-    `method_line`  -- how the figures are produced, in one line
-    `source_line`  -- where the underlying data comes from
-    `note`         -- optional short caveat, rendered in amber
-
-    Three short lines, no prose.  Everything is passed in so the text always
-    describes the live filter state rather than a static blurb.
-    """
+    """Compact, data-driven footnote for the bottom of a dashboard."""
     note_html = (
         f'<div style="color:#F59E0B;font-size:10.5px;margin-top:5px;">{note}</div>'
         if note else ""

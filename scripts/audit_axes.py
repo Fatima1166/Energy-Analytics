@@ -168,9 +168,6 @@ paths8 = project_pathways(ind8_w, W8, pkg8, BASE_YEAR, HORIZON8, STRATEGY_LIBRAR
 verdict8 = build_verdict(ind8_w, W8, pkg8, paths8, BASE_YEAR, HORIZON8)
 
 # the K1 card and the first plotted point on V3 have to be the same number.
-# The card wears the latest year with a full weighted score (the no-bridge rule
-# leaves the evaluation year blank when a pillar is unreported), so the chart
-# point it must agree with is that same year, not the blank evaluation year.
 _card_year = int(snapshot_row(ind8_w, BASE_YEAR)['calendar_year'])
 first_path = float(paths8[paths8.calendar_year == _card_year].iloc[0]['composite_bau'])
 assert abs(first_path - verdict8['index_now']) < 0.005, (

@@ -1,23 +1,4 @@
-"""
-core/data_entry.py -- Full CRUD backend for dynamic data entry in the energy dashboard.
-
-Provides:
-- Add new year data (sequential validation)
-- Edit existing year data
-- Delete first year or latest year only (no mid-year deletion)
-- Restore deleted year data
-- Insert into ALL database tables (energy overview, renewable energy, economic, electric,
-  gas, supply, TD losses, province consumption, sector consumption, LNG, etc.)
-
-Tables covered:
-  dim_year, fact_energy_overview, fact_renewable_energy, fact_economic_indicators,
-  fact_elec_generation, fact_co2_emissions, fact_td_losses,
-  fact_primary_energy_supply, fact_final_energy_consumption,
-  fact_elec_sector_consumption, fact_elec_province_consumption,
-  fact_gas_sector_consumption, fact_gas_province_consumption,
-  fact_lng_imports, fact_natural_gas, fact_renewable_capacity,
-  fact_consm_conn
-"""
+"""Full CRUD backend for dynamic data entry in the energy dashboard."""
 
 from __future__ import annotations
 
@@ -28,9 +9,7 @@ import os
 from config.database import get_connection
 
 
-# ════════════════════════════════════════════════════════════════════════════════
 # YEAR HELPERS
-# ════════════════════════════════════════════════════════════════════════════════
 
 def get_latest_year() -> int:
     """Get the latest calendar year in dim_year."""
@@ -122,9 +101,7 @@ def _row_exists(cur, table: str, where: str, params: tuple) -> bool:
 def _upsert_year_row(cur, table: str, id_col: str, year_id: int,
                      values: dict, insert_extra: dict | None = None,
                      insert_if_empty: bool = False) -> None:
-    """Update the single year_id row of a one-row-per-year fact table,
-    or insert it when the year has no row yet (a plain UPDATE silently
-    affects 0 rows in that case)."""
+    """Update the single year_id row of a one-row-per-year fact table."""
     if _row_exists(cur, table, 'year_id = %s', (year_id,)):
         set_sql = ", ".join(f"{col} = %s" for col in values)
         cur.execute(f"UPDATE {table} SET {set_sql} WHERE year_id = %s",
@@ -154,15 +131,10 @@ def _upsert_breakdown(cur, table: str, id_col: str, key_col: str,
             (_get_next_id(table, id_col), year_id, key_id, value))
 
 
-# ════════════════════════════════════════════════════════════════════════════════
 # FETCH EXISTING YEAR DATA (for Edit form pre-fill)
-# ════════════════════════════════════════════════════════════════════════════════
 
 def fetch_year_data(year: int) -> dict:
-    """
-    Fetch all data for a given year from all fact tables.
-    Returns a dict with all fields, empty values where no data exists.
-    """
+    """Fetch all data for a given year from all fact tables."""
     year_id = get_year_id(year)
     if year_id is None:
         return {}
@@ -328,9 +300,7 @@ def fetch_year_data(year: int) -> dict:
     return data
 
 
-# ════════════════════════════════════════════════════════════════════════════════
 # INSERT NEW YEAR DATA
-# ════════════════════════════════════════════════════════════════════════════════
 
 def validate_year_data(year: int, data: dict) -> list[str]:
     """Validate data before insertion. Returns list of error messages."""
@@ -383,10 +353,7 @@ def validate_year_data(year: int, data: dict) -> list[str]:
 
 
 def insert_year_data(year: int, data: dict) -> tuple[bool, str]:
-    """
-    Insert a complete year's data into ALL relevant tables.
-    Returns (success: bool, message: str).
-    """
+    """Insert a complete year's data into ALL relevant tables."""
     errors = validate_year_data(year, data)
     if errors:
         return False, "Validation failed:\n" + "\n".join(f"• {e}" for e in errors)
@@ -630,9 +597,7 @@ def insert_year_data(year: int, data: dict) -> tuple[bool, str]:
         cur.close()
 
 
-# ════════════════════════════════════════════════════════════════════════════════
 # UPDATE EXISTING YEAR DATA (Edit)
-# ════════════════════════════════════════════════════════════════════════════════
 
 def update_year_data(year: int, data: dict) -> tuple[bool, str]:
     """Update all fact table rows for a given year. Creates rows if they don't exist."""
@@ -788,16 +753,10 @@ def update_year_data(year: int, data: dict) -> tuple[bool, str]:
         cur.close()
 
 
-# ════════════════════════════════════════════════════════════════════════════════
 # DELETE / RESTORE YEAR DATA (First or Latest year only)
-# ════════════════════════════════════════════════════════════════════════════════
 
 def delete_year_data(year: int, mode: str = "latest") -> tuple[bool, str]:
-    """
-    Delete all data for a year. Only allows first year or latest year.
-    mode: 'latest' or 'first'
-    Returns (success, message).
-    """
+    """Delete all data for a year. Only allows first year or latest year."""
     year_id = get_year_id(year)
     if year_id is None:
         return False, f"Year {year} does not exist."

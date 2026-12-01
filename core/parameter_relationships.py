@@ -1,28 +1,4 @@
-"""
-core/parameter_relationships.py -- analysis engine for Question 1:
-
-    "What have been the relationships among different parameters of energy
-     over a given period of time?  What are the predicted values of these
-     parameters based on the what-if analysis?"
-
-Two halves, both solver-free and pure (raw query frames in, pandas frames out):
-
-RELATIONSHIPS
-  build_parameter_frame()  annual tidy frame of every tracked parameter
-  correlation_matrix()     pairwise Pearson r over a chosen period
-  pairwise_fit()           OLS line + r / R² for one parameter pair
-  rolling_correlation()    stability of a pair's r across moving windows
-
-WHAT-IF FORECAST
-  Each parameter grows by   autonomy + β_gdp·gdp_growth + β_pop·pop_growth
-  (minus an optional efficiency/decoupling drag in the what-if case).  The
-  elasticities β come from log-log regressions on the reported history, and
-  the autonomy term is back-solved so the BASELINE path reproduces the
-  parameter's own historical CAGR exactly.  Moving the GDP / population /
-  efficiency sliders therefore re-prices every linked parameter at once.
-
-Presentation code must do no analytics -- everything lives here.
-"""
+"""What have been the relationships among different parameters of energy."""
 
 from __future__ import annotations
 
@@ -45,9 +21,7 @@ BETA_CLAMP = (0.0, 2.5)       # elasticities: no negative coupling
 FALLBACK_B_GDP = 0.8          # used when a log-log fit is impossible
 FALLBACK_B_POP = 1.0
 
-# key -> (label, unit family, storage unit, forecastable?)
-#   family "none"  -> dimensionless, never unit-converted
-#   gdp / population are pre-scaled to USD bn / millions in the frame
+# key -> (label, unit family, storage unit, forecastable?) family "none" ->
 PARAMETERS: Dict[str, dict] = {
     "gdp":              {"label": "GDP", "family": "economic", "unit": "USD bn", "forecast": True},
     "population":       {"label": "Population", "family": "economic", "unit": "M people", "forecast": True},
@@ -73,10 +47,7 @@ PARAMETERS: Dict[str, dict] = {
 FORECAST_KEYS = [k for k, m in PARAMETERS.items() if m["forecast"]]
 CORR_KEYS = list(PARAMETERS.keys())
 
-# Ratios that are computed from other parameters on this page, so a link
-# involving one is partly self-referential (e.g. per-capita demand IS demand
-# divided by population).  They stay in the matrix, ranking and distribution,
-# but are never allowed to become the headline "strongest relationship".
+# Ratios that are computed from other parameters on this page, so a link involving
 DERIVED_KEYS = {"pc_demand", "elec_intensity", "re_share", "gas_self_suff"}
 
 GEN_COLS = {
@@ -88,7 +59,7 @@ RE_COLS = ["gen_solar_gwh", "gen_wind_gwh", "gen_hydro_gwh",
            "gen_other_renewables_gwh"]
 
 
-# ══════════════════════════ parameter frame ══════════════════════════════════
+# parameter frame
 
 def _clean(df: Optional[pd.DataFrame], cols: List[str]) -> pd.DataFrame:
     """Numeric-ise calendar_year + the wanted columns; drop year-less rows."""
@@ -115,13 +86,10 @@ def build_parameter_frame(
     overview_df: Optional[pd.DataFrame] = None,
     co2_df: Optional[pd.DataFrame] = None,
 ) -> pd.DataFrame:
-    """One annual row per calendar year, one column per tracked parameter,
-    all in the storage units declared in PARAMETERS."""
+    """One annual row per calendar year, one column per tracked parameter."""
     parts: List[pd.DataFrame] = []
 
-    # The dedicated emissions table (fact_co2_emissions, OWID totals) is the
-    # authoritative CO2 series; the economic frame's co2 column is only a
-    # fallback for years the country table does not cover.
+    # The dedicated emissions table (fact_co2_emissions, OWID totals) is the authoritative CO2 series
     c = _clean(co2_df, ["co2_emissions_t"])
     if not c.empty:
         parts.append(c.rename(columns={"co2_emissions_t": "co2"})[
@@ -203,7 +171,7 @@ def build_parameter_frame(
     return df
 
 
-# ══════════════════════════ relationships ════════════════════════════════════
+# relationships
 
 def _window(df: pd.DataFrame, y0: int, y1: int) -> pd.DataFrame:
     return df[(df["calendar_year"] >= y0) & (df["calendar_year"] <= y1)]
@@ -211,8 +179,7 @@ def _window(df: pd.DataFrame, y0: int, y1: int) -> pd.DataFrame:
 
 def correlation_matrix(df: pd.DataFrame, keys: List[str],
                        y0: int, y1: int) -> pd.DataFrame:
-    """Pairwise Pearson r on the shared non-missing rows of each pair;
-    pairs with too few joint observations are NaN."""
+    """Pairwise Pearson r on the shared non-missing rows of each pair."""
     d = _window(df, y0, y1)
     n = len(keys)
     mat = np.full((n, n), np.nan)
@@ -230,11 +197,7 @@ def correlation_matrix(df: pd.DataFrame, keys: List[str],
 
 
 def strongest_pair(corr: pd.DataFrame, ignore: Optional[set] = None) -> Optional[tuple]:
-    """(key_a, key_b, r) of the largest |r| cell in the matrix.
-
-    Cells pairing a key listed in `ignore` are skipped, so a derived ratio
-    can never be picked as the headline relationship.
-    """
+    """(key_a, key_b, r) of the largest |r| cell in the matrix."""
     if corr is None or corr.empty:
         return None
     ignore = ignore or set()
@@ -250,8 +213,7 @@ def strongest_pair(corr: pd.DataFrame, ignore: Optional[set] = None) -> Optional
 
 
 def pair_samples(corr: pd.DataFrame) -> pd.DataFrame:
-    """Every computable upper-triangle pair as (param_a, param_b, r),
-    sorted by |r| descending -- feeds the ranking and distribution charts."""
+    """Every computable upper-triangle pair as (param_a, param_b, r)."""
     rows = []
     keys = list(corr.index)
     for i, a in enumerate(keys):
@@ -268,8 +230,7 @@ def pair_samples(corr: pd.DataFrame) -> pd.DataFrame:
 
 def pairwise_fit(df: pd.DataFrame, x_key: str, y_key: str,
                  y0: int, y1: int) -> dict:
-    """OLS y = a + b·x over the period, plus r / R² / n and the scatter points
-    (columns ordered [x_key, y_key, calendar_year])."""
+    """OLS y = a + b·x over the period, plus r / R² / n and the scatter points."""
     d = _window(df, y0, y1)[[x_key, y_key, "calendar_year"]].dropna()
     d = d[(d[x_key] != 0) | (d[y_key] != 0)]
     out = {"points": d, "slope": np.nan, "intercept": np.nan,
@@ -289,11 +250,7 @@ def pairwise_fit(df: pd.DataFrame, x_key: str, y_key: str,
 def rolling_correlation(df: pd.DataFrame, x_key: str, y_key: str,
                         window: int = 7, y0: Optional[int] = None,
                         y1: Optional[int] = None) -> pd.DataFrame:
-    """Pearson r of one pair computed over a sliding year window.
-
-    The slide stays inside the caller's selected period when y0/y1 are given,
-    so this chart answers the same question as the rest of the page.
-    """
+    """Pearson r of one pair computed over a sliding year window."""
     if df is None or df.empty:
         return pd.DataFrame(columns=["year", "r"])
     lo = int(df["calendar_year"].min()) if y0 is None else int(y0)
@@ -312,7 +269,7 @@ def rolling_correlation(df: pd.DataFrame, x_key: str, y_key: str,
     return pd.DataFrame(rows)
 
 
-# ══════════════════════════ what-if forecasting ══════════════════════════════
+# what-if forecasting
 
 def _cagr(series: pd.Series, years: pd.Series) -> float:
     """Compound annual growth over the last CAGR_WINDOW observations."""
@@ -355,13 +312,7 @@ def forecast_parameters(
     pop_growth_pct: float = DEFAULT_POP_GROWTH,
     efficiency_pct: float = DEFAULT_EFFICIENCY,
 ) -> pd.DataFrame:
-    """Baseline vs what-if horizon projection per parameter.
-
-    growth_baseline = own historical CAGR
-    growth_whatif   = autonomy + β_gdp·gdp_g + β_pop·pop_g − efficiency
-    where autonomy = CAGR − β_gdp·gdp_hist − β_pop·pop_hist, so the baseline
-    is untouched and the what-if delta flows purely from the three sliders.
-    """
+    """Baseline vs what-if horizon projection per parameter."""
     keys = [k for k in (keys or FORECAST_KEYS) if k in df.columns]
     if df.empty:
         return pd.DataFrame()
@@ -376,7 +327,7 @@ def forecast_parameters(
             continue
         c = _cagr(df[key], df["calendar_year"])
 
-        if key == "gdp":                      # drivers set themselves directly;
+        if key == "gdp":                      # drivers set themselves directly
             b_gdp, b_pop = 1.0, 0.0            # no collinear pop-feedback
         elif key == "population":
             b_gdp, b_pop = 0.0, 1.0
@@ -416,8 +367,7 @@ def forecast_parameters(
 
 def forecast_path(df: pd.DataFrame, key: str, fc_row: pd.Series,
                   horizon: int) -> pd.DataFrame:
-    """Year-by-year baseline vs what-if path for one parameter (history is
-    read from the frame; the two projections continue from its last value)."""
+    """Year-by-year baseline vs what-if path for one parameter (history is."""
     hist = df[["calendar_year", key]].dropna().sort_values("calendar_year")
     rows = [{"year": int(y), "value": float(v), "series": "History"}
             for y, v in zip(hist["calendar_year"], hist[key])]
@@ -433,7 +383,7 @@ def forecast_path(df: pd.DataFrame, key: str, fc_row: pd.Series,
     return pd.DataFrame(rows)
 
 
-# ══════════════════════════ master builder ═══════════════════════════════════
+# master builder
 
 def build_relationship_data(
     econ_df=None, re_df=None, gen_df=None, td_df=None,

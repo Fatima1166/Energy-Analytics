@@ -1,19 +1,4 @@
-"""
-Optimal Resource Allocation dashboard (Question 10).
-
-Q10: What is optimal resource allocation for sustainable development?
-
-Thin presentation shell over the pure engine `core/resource_allocation.py`:
-
-    fetch frames (config.database.run_query)
-        -> engine.build_allocation_data   (profiles, utility, water-filling,
-                                           priority sweep, six-way scorecard)
-        -> charts.py renders the engine outputs
-
-What is left on the page answers the question and nothing more: three cards,
-four charts in two rows, and the plan itself as a table.  No analytics and no
-prose verdict live here.
-"""
+"""Optimal Resource Allocation dashboard (Question 10)."""
 
 from __future__ import annotations
 
@@ -32,6 +17,7 @@ from core.resource_allocation import (
 )
 from core.unit_slicer import get_units
 from core.units import display_factor, fmt
+from core.reporting import record_chart, record_filters, record_kpi, record_table, scale_frame
 
 from . import charts
 from .config import (
@@ -44,8 +30,7 @@ _CHART_CONFIG = {"displayModeBar": False}
 
 _MUTED = SLATE
 
-# Balanced fixed height and bottom-anchored details so every card in the row
-# aligns strictly along the bottom edge.
+# Balanced fixed height and bottom-anchored details so every card in the row aligns
 _CARD_CSS = """
 <style>
   .kpi-balance.q10-kpi {
@@ -65,16 +50,10 @@ _CARD_CSS = """
 """
 
 
-# ── Sidebar ──────────────────────────────────────────────────────────────────
+# Sidebar
 
 def sidebar() -> None:
-    """Q10 controls -- three of them, no caption text under them.
-
-    What the plan should favour, how fast demand grows, and how far ahead to
-    look.  The two solver knobs this page used to carry (how hard the plan
-    leans on its best resource, and fuel price drift) stay at their documented
-    engine defaults: they change the shape of the answer, not what is possible.
-    """
+    """Q10 controls -- three of them, no caption text under them."""
     st.sidebar.markdown('<div class="dsh-side-title">Resource Allocation</div>',
                         unsafe_allow_html=True)
 
@@ -104,7 +83,7 @@ def sidebar() -> None:
     st.sidebar.divider()
 
 
-# ── KPI card (house style) ───────────────────────────────────────────────────
+# KPI card (house style)
 
 def _kpi_card(code: str, title: str, value: str, unit: str, rows: list,
               accent: str = TEAL, icon_name: str = "sustainability",
@@ -155,7 +134,7 @@ def _pct_delta(new: float, old: float) -> float:
     return (new / old - 1.0) * 100.0 if old else 0.0
 
 
-# ── Main render ─────────────────────────────────────────────────────────────
+# Main render
 
 def render() -> None:
     """Renders the Q10 Optimal Resource Allocation dashboard."""
@@ -164,7 +143,7 @@ def render() -> None:
     horizon = int(flt.get("horizon", HORIZON))
     growth = float(flt.get("growth", DEFAULT_GROWTH_PCT))
 
-    # ── 1. Engine call (the only I/O in this module) ─────────────────────────
+    # 1. Engine call (the only I/O in this module)
     try:
         data = build_allocation_data(
             re_df=run_query(Q_RENEWABLE_ENERGY),
@@ -189,7 +168,7 @@ def render() -> None:
     shortfall = data["shortfall_gwh"]
     n_clamped = int(alloc["clamped"].sum())
 
-    # ── 2. Units ─────────────────────────────────────────────────────────────
+    # 2. Units
     units = get_units()
     unit_elec = units.get("electricity", "GWh")
     factor_elec = display_factor("electricity", unit_elec)
@@ -200,13 +179,11 @@ def render() -> None:
 
     d_cost = _pct_delta(plan["cost_usd"], old["cost_usd"])
     ratio = data["demand_gwh"] / max(data["total_base_gwh"], 1)
-    # The year the old mix really comes from.  Every label naming it uses this,
-    # so the page cannot print "2024" over a number the 2024 row never gave.
+    # The year the old mix really comes from.
     base_year = int(data["base_year"]) or HISTORY_END
     bau_label = bau_word(base_year)
 
-    # ═══════════════════════ Three cards across four slots ═══════════════════
-    # The fourth slot stays empty so each card keeps a four-up row's width.
+    # Three cards across four slots The fourth slot stays empty so each card keeps
     cards = [
         _kpi_card(
             code="K1",
@@ -263,9 +240,7 @@ def render() -> None:
 
     st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
 
-    # ══════════════════════════════════════════════════════════════════════
-    # Visual 1 -- the split itself            Visual 2 -- what the pick buys
-    # ══════════════════════════════════════════════════════════════════════
+    # Visual 1 -- the split itself Visual 2 -- what the pick buys
     c1, c2 = st.columns(2)
     with c1:
         st.markdown(section_title("Visual 1 – How the power is split",
@@ -273,9 +248,9 @@ def render() -> None:
                     unsafe_allow_html=True)
         st.caption(f"Grey is what the {base_year} mix would make, colour is the "
                    "plan. Both serve the same energy need.")
-        st.plotly_chart(charts.visual1_allocation_bars(alloc, unit_elec, factor_elec,
-                                                      base_year),
-                        use_container_width=True, config=_CHART_CONFIG)
+        fig1 = charts.visual1_allocation_bars(alloc, unit_elec, factor_elec, base_year)
+        record_chart(f"Optimal Allocation vs {base_year} Mix", fig1, f"{horizon} resource split ({unit_elec})")
+        st.plotly_chart(fig1, use_container_width=True, config=_CHART_CONFIG)
     with c2:
         st.markdown(section_title("Visual 2 – What the priorities buy",
                                   "scenario", badge="cost and CO₂"),
@@ -283,13 +258,12 @@ def render() -> None:
         st.caption("The same plan run from cheapest-first to cleanest-first; "
                    "the dotted line is your pick.")
         theta = (w_carbon / (w_cost + w_carbon)) if (w_cost + w_carbon) > 0 else 0.5
-        st.plotly_chart(charts.visual2_tradeoff_lines(
-            data["pareto"], theta, unit_cost, factor_cost, unit_em, factor_em),
-            use_container_width=True, config=_CHART_CONFIG)
+        fig2 = charts.visual2_tradeoff_lines(
+            data["pareto"], theta, unit_cost, factor_cost, unit_em, factor_em)
+        record_chart("Cost vs CO2 Priority Sweep", fig2, f"Trade-off across priority weights ({unit_cost}, {unit_em})")
+        st.plotly_chart(fig2, use_container_width=True, config=_CHART_CONFIG)
 
-    # ══════════════════════════════════════════════════════════════════════
-    # Visual 3 -- what moves                 Visual 4 -- is it more sustainable
-    # ══════════════════════════════════════════════════════════════════════
+    # Visual 3 -- what moves Visual 4 -- is it more sustainable
     c3, c4 = st.columns(2)
     with c3:
         st.markdown(section_title("Visual 3 – What moves, source by source",
@@ -297,22 +271,20 @@ def render() -> None:
                     unsafe_allow_html=True)
         st.caption(f"Plan minus the {base_year} mix for each resource. Green "
                    "grows a source, red pulls one back.")
-        st.plotly_chart(charts.visual3_shift_bars(alloc, unit_elec, factor_elec,
-                                                  base_year),
-                        use_container_width=True, config=_CHART_CONFIG)
+        fig3 = charts.visual3_shift_bars(alloc, unit_elec, factor_elec, base_year)
+        record_chart(f"Generation Shift ({horizon} vs {base_year})", fig3, f"Change by technology ({unit_elec})")
+        st.plotly_chart(fig3, use_container_width=True, config=_CHART_CONFIG)
     with c4:
         st.markdown(section_title("Visual 4 – Is the plan more sustainable?",
                                   "insights", badge="scored 0 to 100"),
                     unsafe_allow_html=True)
         st.caption("Six things a plan can be judged on, scored for the old mix "
                    "and for the plan. One can go down.")
-        st.plotly_chart(charts.visual4_sustainability_scorecard(data["radar"],
-                                                                base_year),
-                        use_container_width=True, config=_CHART_CONFIG)
+        fig4 = charts.visual4_sustainability_scorecard(data["radar"], base_year)
+        record_chart("Sustainability Scorecard Radar", fig4, f"Six-dimension comparison vs {base_year}")
+        st.plotly_chart(fig4, use_container_width=True, config=_CHART_CONFIG)
 
-    # ══════════════════════════════════════════════════════════════════════
     # Visual 5 -- the cost-CO₂ trade-off shape (companion to V2's dual lines)
-    # ══════════════════════════════════════════════════════════════════════
     st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
     c5, _ = st.columns([1.6, 1])
     with c5:
@@ -321,16 +293,17 @@ def render() -> None:
                     unsafe_allow_html=True)
         st.caption("Every plan the sweep can build, plotted as cost against CO₂. "
                    "The knee shows where going cleaner stops costing much more.")
-        st.plotly_chart(charts.visual5_tradeoff_scatter(
-            data["pareto"], theta, unit_cost, factor_cost, unit_em, factor_em),
-            use_container_width=True, config=_CHART_CONFIG)
+        fig5 = charts.visual5_tradeoff_scatter(
+            data["pareto"], theta, unit_cost, factor_cost, unit_em, factor_em)
+        record_chart("Cost-CO2 Pareto Frontier", fig5, f"Frontier across cost vs carbon priorities ({unit_cost}, {unit_em})")
+        st.plotly_chart(fig5, use_container_width=True, config=_CHART_CONFIG)
 
     if shortfall > 1:
         st.warning(f"The limits bind: {fmt(shortfall * factor_elec)} {unit_elec} of the "
                    f"{horizon} need cannot be supplied under them. Either build more "
                    f"than the ceilings allow or save demand.")
 
-    # ═══════════════════════════ The plan, in full ═══════════════════════════
+    # The plan, in full
     st.markdown(section_title("The plan, resource by resource", "data",
                               badge=f"{len(alloc)} resources"),
                 unsafe_allow_html=True)
@@ -354,7 +327,7 @@ def render() -> None:
     })
     st.dataframe(show, use_container_width=True, hide_index=True)
 
-    # ---- Bottom line ----
+    # Bottom line
     if shortfall > 1:
         line1 = (f"Even the best split under these limits leaves "
                  f"{fmt(shortfall * factor_elec)} {unit_elec} of the {horizon} "
@@ -368,3 +341,34 @@ def render() -> None:
              f"clean power to {_dash(plan['re_share_pct'])}% (from "
              f"{old['re_share_pct']:.1f}%).")
     st.markdown(conclusion_card([line1, line2]), unsafe_allow_html=True)
+
+    # Record filters, KPIs, and unit-converted export datasets
+    preset_lbl = flt.get("preset", PRESET_ORDER[0])
+    record_filters({"Priority Preset": preset_lbl, "Horizon": str(horizon), "Demand Growth": f"{growth:.1f}%/yr"})
+    record_kpi(f"Required Supply ({horizon})", fmt(data["demand_gwh"] * factor_elec), unit_elec, f"Base {base_year}: {fmt(data['total_base_gwh'] * factor_elec)} {unit_elec} | Shortfall: {fmt(shortfall * factor_elec)}")
+    record_kpi("Annual Plan Cost", fmt(plan["cost_usd"] * factor_cost, 2), unit_cost, f"vs {bau_label}: {d_cost:+.1f}% | CO2 {fmt(plan['co2_t'] * factor_em)} {unit_em}")
+    record_kpi(f"Clean Power Share ({horizon})", _dash(plan["re_share_pct"]), "%", f"BAU: {old['re_share_pct']:.1f}% | Import dep: {plan['import_dep_pct']:.1f}%")
+
+    alloc_exp = scale_frame(alloc, {
+        "optimal_gwh": (f"Plan ({unit_elec})", factor_elec),
+        "bau_gwh": (f"{base_year} Mix ({unit_elec})", factor_elec),
+        "delta_gwh": (f"Change ({unit_elec})", factor_elec),
+        "ceiling_gwh": (f"Ceiling ({unit_elec})", factor_elec),
+        "cost_usd": (f"Cost ({unit_cost})", factor_cost),
+        "co2_t": (f"CO2 ({unit_em})", factor_em),
+    }, {"technology": "Resource", "clamped": "At Ceiling"})
+    if not alloc_exp.empty:
+        alloc_exp["Resource"] = alloc_exp["Resource"].map(tech_word)
+    record_table("Resource Allocation Plan", alloc_exp, unit_note=f"{unit_elec}, {unit_cost}, {unit_em}")
+
+    if data.get("pareto") is not None and not data["pareto"].empty:
+        record_table(
+            "Cost-CO2 Pareto Sweep",
+            scale_frame(data["pareto"], {
+                "cost_usd": (f"Cost ({unit_cost})", factor_cost),
+                "co2_t": (f"CO2 ({unit_em})", factor_em),
+                "re_share_pct": ("RE Share (%)", 1.0),
+                "import_dep_pct": ("Import Dep (%)", 1.0),
+            }, {"theta": "Carbon Weight"}, keep_only_mapped=True),
+            unit_note=f"{unit_cost}, {unit_em}",
+        )

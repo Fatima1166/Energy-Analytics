@@ -1,19 +1,4 @@
-"""
-Forecasted Energy Demand dashboard (Question 4).
-
-Question 4 asks what energy demand will be, so this page keeps only what that
-answer needs:
-
-  1. Sidebar    -- which scenarios to draw, and how far ahead to forecast
-  2. KPI cards  -- demand now, demand at the horizon, and how fast it grows
-  3. Visuals    -- where demand has been, the three paths to the horizon, what
-                   moves it, who uses the electricity, and how far the forecast
-                   can be trusted
-
-Two things are deliberately not here.  What supply will do -- the supply gap and
-import dependency -- is Question 5's job, and the model is fitted on the whole
-record with the data-driven defaults, so there are no fitting knobs to turn.
-"""
+"""Forecasted Energy Demand dashboard (Question 4)."""
 
 from __future__ import annotations
 
@@ -43,6 +28,7 @@ from core.queries import (
 )
 from core.unit_slicer import get_units
 from core.units import display_factor, fmt, normalise
+from core.reporting import record_chart, record_filters, record_kpi, record_table, scale_frame
 from core.year_filter import get_year_filter, filter_predicted_df
 
 from .charts import (
@@ -60,7 +46,7 @@ FILTERS_KEY = "q4_filters"
 _CHART_CONFIG = {"displayModeBar": False}
 
 
-# --- Sidebar controls ---
+# Sidebar controls
 
 def _recent_gdp_growth(econ_df: pd.DataFrame) -> float:
     """Median real GDP growth of the last ten reported years, as a %."""
@@ -103,14 +89,9 @@ def sidebar() -> None:
     st.sidebar.divider()
 
 
-# ═══════════════════════════════ UI helpers ═════════════════════════════════
+# UI helpers
 
 # The shared card sheet in core/styles.py pins every .kpi-balance card to a fixed
-# 225px and pushes its detail rows to the bottom, which leaves a dead band across
-# the middle of a short card.  These page-scoped selectors carry the same
-# !important but match more precisely, so they win -- and only for this page.
-# Cards in the row stay level because each one carries three detail rows and the
-# title block reserves two lines, not because a card height is forced.
 _CARD_CSS = """
 <style>
   .kpi-balance.q4-kpi {
@@ -182,7 +163,7 @@ def _pct_change(first: float, last: float) -> float:
     return (last / first - 1.0) * 100.0
 
 
-# --- Main Dashboard Render ---
+# Main Dashboard Render
 
 def render() -> None:
     units = get_units()
@@ -309,31 +290,31 @@ def render() -> None:
 
     st.markdown("<div style='height:16px;'></div>", unsafe_allow_html=True)
 
-    # --- Visual 1: what demand has actually done ---
+    # Visual 1: what demand has actually done
     st.markdown(
         section_title("Visual 1 – Demand so far", "chart",
                       badge=f"{view_start}–{HISTORY_END} · {energy_unit}"),
         unsafe_allow_html=True)
     st.caption(f"How much energy the country has used each year — all energy, electricity and gas — and how each one has grown since {view_start}.")
-    st.plotly_chart(
-        visual1_history_trends(hist, HISTORY_SERIES_FOR_CHARTS, (view_start, HISTORY_END),
-                               unit_energy=energy_unit, break_year=total_break,
-                               factor=e_factor),
-        use_container_width=True, config=_CHART_CONFIG)
+    fig1 = visual1_history_trends(hist, HISTORY_SERIES_FOR_CHARTS, (view_start, HISTORY_END),
+                                  unit_energy=energy_unit, break_year=total_break,
+                                  factor=e_factor)
+    record_chart("Historical Demand Trends", fig1, f"All energy, electricity and gas demand ({view_start}-{HISTORY_END}, {energy_unit})")
+    st.plotly_chart(fig1, use_container_width=True, config=_CHART_CONFIG)
 
-    # --- Visual 2: the forecast itself ---
+    # Visual 2: the forecast itself
     st.markdown(
         section_title(f"Visual 2 – Three ways demand can go", "scenario",
                       badge=f"{HISTORY_END + 1}–{horizon} · {', '.join(scenarios)}"),
         unsafe_allow_html=True)
     st.caption(f"Where demand has been, and the three paths it can take to {horizon}: a slow-growing economy, the planned one, and a fast-growing one. Dashed lines are the model's guess, not a measurement.")
-    st.plotly_chart(
-        visual2_scenario_fans(data["bands"], hist, HISTORY_SERIES_FOR_CHARTS,
-                              scenarios, unit_energy=energy_unit, factor=e_factor,
-                              break_year=HISTORY_END),
-        use_container_width=True, config=_CHART_CONFIG)
+    fig2 = visual2_scenario_fans(data["bands"], hist, HISTORY_SERIES_FOR_CHARTS,
+                                 scenarios, unit_energy=energy_unit, factor=e_factor,
+                                 break_year=HISTORY_END)
+    record_chart(f"Demand Forecast Scenarios to {horizon}", fig2, f"Low / Base / High demand trajectories ({energy_unit})")
+    st.plotly_chart(fig2, use_container_width=True, config=_CHART_CONFIG)
 
-    # --- Visuals 3 and 4: who uses it, and how far to trust the guess ---
+    # Visuals 3 and 4: who uses it, and how far to trust the guess
     tests = data["backtest"]
     metrics = tests.get("metrics")
     train_end = int(tests.get("train_end", HISTORY_END - 4))
@@ -345,10 +326,10 @@ def render() -> None:
                           badge=f"{elec_unit} · {base_scenario} to {horizon}"),
             unsafe_allow_html=True)
         st.caption(f"Electricity used by each sector in the last measured year, and what the same sectors use in {horizon}.")
-        st.plotly_chart(
-            visual3_sector_mix(data["sectors"], horizon, unit_elec=elec_unit,
-                               factor=g_factor, scenario=base_scenario),
-            use_container_width=True, config=_CHART_CONFIG)
+        fig3 = visual3_sector_mix(data["sectors"], horizon, unit_elec=elec_unit,
+                                  factor=g_factor, scenario=base_scenario)
+        record_chart("Electricity Demand by Sector", fig3, f"Latest vs {horizon} ({elec_unit})")
+        st.plotly_chart(fig3, use_container_width=True, config=_CHART_CONFIG)
 
     with trust_col:
         st.markdown(
@@ -356,22 +337,22 @@ def render() -> None:
                           badge=f"tested on {train_end + 1}–{HISTORY_END}"),
             unsafe_allow_html=True)
         st.caption("The models were asked to predict the last four years without having seen them. Each bar is how far off that guess was on average — a shorter bar is a better forecast.")
-        st.plotly_chart(
-            visual4_reliability(metrics, train_end, HISTORY_END),
-            use_container_width=True, config=_CHART_CONFIG)
+        fig4 = visual4_reliability(metrics, train_end, HISTORY_END)
+        record_chart("Demand Forecast Backtest Reliability", fig4, f"Hold-out error tested on {train_end + 1}-{HISTORY_END}")
+        st.plotly_chart(fig4, use_container_width=True, config=_CHART_CONFIG)
 
-    # --- Visual 5: Provincial electricity demand trajectory ---
+    # Visual 5: Provincial electricity demand trajectory
     st.markdown(
         section_title("Visual 5 – Provincial demand trajectory", "chart",
                       badge=f"{view_start}–{horizon} · {elec_unit}"),
         unsafe_allow_html=True)
     st.caption(f"Historical electricity consumption per province and projected growth paths to {horizon}. Solid lines are measured; dashed lines are forecasts.")
-    st.plotly_chart(
-        visual5_province_trends(data["provinces"], horizon, (view_start, HISTORY_END),
-                               unit_elec=elec_unit, factor=g_factor, scenario=base_scenario),
-        use_container_width=True, config=_CHART_CONFIG)
+    fig5 = visual5_province_trends(data["provinces"], horizon, (view_start, HISTORY_END),
+                                   unit_elec=elec_unit, factor=g_factor, scenario=base_scenario)
+    record_chart("Provincial Electricity Demand Trajectory", fig5, f"{view_start}-{horizon} ({elec_unit})")
+    st.plotly_chart(fig5, use_container_width=True, config=_CHART_CONFIG)
 
-    # ---- Bottom line ----
+    # Bottom line
     line1 = (f"In the {base_scenario} case, total energy demand grows "
              f"{total_change:+.1f}% to {fmt(total_horizon)} {energy_unit} by "
              f"{horizon}.")
@@ -381,3 +362,48 @@ def render() -> None:
     line3 = (f"At the provincial level, {top_prov_name} accounts for {top_prov_share:.1f}% of national demand, "
              f"projected to consume {fmt(top_prov_horizon)} {elec_unit} by {horizon}.")
     st.markdown(conclusion_card([line1, line2, line3]), unsafe_allow_html=True)
+
+    # Record filters, KPIs, and unit-converted export datasets
+    record_filters({"Scenarios": ", ".join(scenarios), "Forecast Horizon": str(horizon), "View Start": str(view_start)})
+    record_kpi(f"Total Energy Demand ({total.get('year', HISTORY_END)})", fmt(total_now), energy_unit, f"{horizon}: {fmt(total_horizon)} ({total_change:+.1f}%)")
+    record_kpi(f"Electricity Demand ({grid.get('year', HISTORY_END)})", fmt(grid_now), elec_unit, f"{horizon}: {fmt(grid_horizon)} ({grid_change:+.1f}%)")
+    record_kpi("Forecast Demand Growth", f"{_num(cagr.get('forecast_cagr_pct')):+.2f}", "% / yr", f"Observed: {_num(cagr.get('observed_cagr_pct')):+.2f}%/yr")
+    record_kpi(f"Top Province ({top_prov_name})", fmt(top_prov_val), elec_unit, f"{horizon}: {fmt(top_prov_horizon)} | Share {top_prov_share:.1f}%")
+
+    hist_win = hist[hist["calendar_year"] >= view_start]
+    record_table(
+        "Demand History",
+        scale_frame(hist_win, {
+            "total_final_toe": (f"Total Final Demand ({energy_unit})", e_factor),
+            "electricity_toe": (f"Electricity Final ({energy_unit})", e_factor),
+            "gas_toe": (f"Gas Final ({energy_unit})", e_factor),
+            "oil_toe": (f"Oil Final ({energy_unit})", e_factor),
+            "coal_toe": (f"Coal Final ({energy_unit})", e_factor),
+            "elec_grid_gwh": (f"Grid Electricity ({elec_unit})", g_factor),
+            "gdp_growth_pct": ("GDP Growth (%)", 1.0),
+        }, {"calendar_year": "Year"}),
+        unit_note=f"{energy_unit}, {elec_unit}",
+    )
+    band_total = data.get("bands", {}).get("total_final")
+    if band_total is not None and not band_total.empty:
+        sc_cols = {sc: (f"{sc} ({energy_unit})", e_factor) for sc in scenarios if sc in band_total.columns}
+        record_table(
+            "Demand Forecast Bands",
+            scale_frame(band_total[band_total["calendar_year"] <= horizon], sc_cols, {"calendar_year": "Year"}),
+            unit_note=energy_unit,
+        )
+    if prov_proj is not None and not prov_proj.empty:
+        p_sub = prov_proj[(prov_proj["scenario"] == base_scenario) & (prov_proj["calendar_year"] <= horizon)]
+        record_table(
+            "Provincial Forecast",
+            scale_frame(p_sub, {"value": (f"Demand ({elec_unit})", g_factor)}, {"calendar_year": "Year", "key": "Province", "scenario": "Scenario"}),
+            unit_note=elec_unit,
+        )
+    sec_proj = data.get("sectors", {}).get("projection")
+    if sec_proj is not None and not sec_proj.empty:
+        s_sub = sec_proj[(sec_proj["scenario"] == base_scenario) & (sec_proj["calendar_year"] <= horizon)]
+        record_table(
+            "Sector Demand Forecast",
+            scale_frame(s_sub, {"value": (f"Demand ({elec_unit})", g_factor)}, {"calendar_year": "Year", "key": "Sector", "scenario": "Scenario"}),
+            unit_note=elec_unit,
+        )

@@ -11,24 +11,11 @@ except Exception:                     # dotenv optional on Streamlit Cloud
 
 
 def _setting(key, default):
-    """Resolve a config value: Streamlit Cloud secrets -> env var -> default.
-
-    Streamlit Community Cloud exposes its Secrets editor through ``st.secrets``
-    (not ``os.environ``), so a value set in the app's Secrets UI wins; otherwise
-    fall back to a local env var (XAMPP/dev), then the built-in default.
-
-    In Streamlit >=1.30 a bare ``st.secrets`` access with NO secrets file on
-    disk internally calls ``st.error()`` -- that would count as the first
-    Streamlit command and make ``st.set_page_config`` in app.py raise
-    StreamlitSetPageConfigMustBeFirstCommandError, killing the page before the
-    login screen.  So touch ``st.secrets`` only when a real secrets file exists
-    (Streamlit Cloud materialises one; local dev usually has none).
-    """
+    """Resolve a config value: Streamlit Cloud secrets -> env var -> default."""
     try:
         import streamlit as st
 
-        # 1.40 keeps the resolved secrets.toml / secret-dir paths in config;
-        # if none of them exist on disk, st.secrets would render st.error().
+        # 1.40 keeps the resolved secrets.toml / secret-dir paths in config
         paths = []
         try:
             paths = list(st.config.get_option("secrets.files"))
@@ -45,19 +32,15 @@ def _setting(key, default):
     return os.getenv(key, default)
 
 
-# ---------- App-level settings ----------
+# App-level settings
 APP_TITLE = "Pakistan National Energy Analytics Platform"
 APP_SUBTITLE = "Enterprise Decision-Grade Modeling, Scenario Projections & Optimization (1999–2035)"
 APP_ICON = "⚡"
 
-# "streamlit" -> the built-in Streamlit login gate protects the app directly
-#                 (design/animation copied 1:1 from the old React login page).
-# "react"     -> legacy value from the React portal on :5173; the portal has
-#                 been removed, so keep this set to "streamlit".
-# Override with env var or Streamlit Cloud Secrets LOGIN_MODE if needed.
+# "streamlit" -> the built-in Streamlit login gate protects the app directly (design/animation copied 1:1 from the old React login page). "react"     -> legacy value from the React portal on :5173
 LOGIN_MODE = str(_setting("LOGIN_MODE", "streamlit")).strip().lower()
 
-# ---------- Color palette ----------
+# Color palette
 COLORS = {
     "primary":    "#2E8B57",
     "green":      "#2ECC71",
@@ -74,7 +57,7 @@ COLORS = {
     "text_muted": "#8B95A7",
 }
 
-# ---------- Emission factors (tCO2/MWh) based on dim_emission_factor / IPCC ----------
+# Emission factors (tCO2/MWh) based on dim_emission_factor / IPCC
 EMISSION_FACTORS = {
     "coal": 0.9,
     "gas":  0.4,
@@ -84,11 +67,10 @@ EMISSION_FACTORS = {
     "renewables": 0.0,
 }
 
-# ---------- Economic parameters ----------
-# Marginal LNG import fuel savings per TWh of Gas generation avoided (~$75M USD / TWh)
+# Economic parameters Marginal LNG import fuel savings per TWh of Gas generation
 LNG_SAVING_PER_GAS_TWH_MUSD = 75.0
 
-# ---------- Scenario growth assumptions (% per year for solar & wind) ----------
+# Scenario growth assumptions (% per year for solar & wind)
 SCENARIOS = {
     "Baseline": {
         "label": "Baseline",

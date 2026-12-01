@@ -1,10 +1,4 @@
-"""
-core/auth.py -- login gate for the dashboard.
-
-The app shows the login screen first and renders the dashboard only after a
-bcrypt check against MySQL `dim_users`:
-    http://localhost:8501  ->  login  ->  dashboard
-"""
+"""login gate for the dashboard."""
 
 from __future__ import annotations
 
@@ -23,11 +17,7 @@ import streamlit.components.v1 as components
 SESSION_USER = "auth_user"
 ERROR_KEY = "login_error"
 
-# Reload-proof session cookie.  Home's pillar cards are plain <a href="?nav=..">
-# links, so clicking one is a full browser reload -- a brand-new Streamlit
-# session that has lost st.session_state.  A signed cookie lets try_auto_login()
-# rebuild the session on load, so an already-logged-in user lands straight on
-# the question page instead of back at the login screen.
+# Reload-proof session cookie.
 AUTH_COOKIE = "auth_token"
 _AUTH_SECRET = os.environ.get("AUTH_SECRET", "energy-dashboard-local-secret")
 _AUTH_TTL_SECONDS = 7 * 24 * 3600   # 7 days
@@ -39,9 +29,7 @@ class AuthBackendError(Exception):
     """Raised when the users table cannot be reached."""
 
 
-# ---------------------------------------------------------------------------
 # Credential check (same dim_users table and bcrypt algorithm as before)
-# ---------------------------------------------------------------------------
 def _fetch_user(username: str) -> Optional[dict]:
     from config.database import get_connection
 
@@ -155,9 +143,7 @@ def register_user(username: str, password: str, full_name: str = "") -> dict:
     }
 
 
-# ---------------------------------------------------------------------------
 # Session helpers
-# ---------------------------------------------------------------------------
 def current_user() -> Optional[dict]:
     user = st.session_state.get(SESSION_USER)
     return user if isinstance(user, dict) else None
@@ -181,9 +167,7 @@ def logout() -> None:
     _push_cookie("", max_age=0)
 
 
-# ---------------------------------------------------------------------------
 # Reload-proof session cookie (signed, 7-day)
-# ---------------------------------------------------------------------------
 @st.cache_resource
 def _revoked_before() -> dict:
     """username -> epoch seconds; cookies issued earlier are rejected."""
@@ -213,9 +197,7 @@ def _parse_cookie_value(value: str):
 
 
 def _push_cookie(value: str, max_age: int) -> None:
-    """Set (or clear, with max_age=0) the cookie from a zero-height component.
-    The iframe is same-origin, so both the frame and the app page get the
-    cookie; the browser sends it on the next full page load."""
+    """Set (or clear, with max_age=0) the cookie from a zero-height component."""
     safe = "".join(ch for ch in value if ch not in '"\\;\'')
     payload = f"{AUTH_COOKIE}={safe}; path=/; max-age={max_age}; samesite=lax"
     html = (
@@ -227,8 +209,7 @@ def _push_cookie(value: str, max_age: int) -> None:
 
 
 def try_auto_login() -> bool:
-    """Rebuild the session from a valid cookie on page load. Silent on any
-    problem -- a bad cookie just means the login screen shows, as before."""
+    """Rebuild the session from a valid cookie on page load. Silent on any."""
     if is_authenticated():
         return True
     try:
@@ -261,9 +242,7 @@ def try_auto_login() -> bool:
 
 
 def maintain_session_cookie() -> None:
-    """Rendered once per authenticated run: pushes the signed cookie only when
-    the browser does not already carry this session's value (e.g. right after
-    a manual sign-in).  Keeps layout untouched in the steady state."""
+    """Rendered once per authenticated run: pushes the signed cookie only when."""
     user = current_user()
     if user is None:
         return
@@ -280,9 +259,7 @@ def maintain_session_cookie() -> None:
     _push_cookie(expected, max_age=_AUTH_TTL_SECONDS)
 
 
-# ---------------------------------------------------------------------------
 # Login screen
-# ---------------------------------------------------------------------------
 def _svg_uri(svg: str) -> str:
     """Inline an SVG icon as a CSS background-image."""
     return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")

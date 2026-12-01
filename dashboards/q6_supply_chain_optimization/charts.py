@@ -1,14 +1,4 @@
-"""
-dashboards/q6_supply_chain_optimization/charts.py
-Five Plotly figures for Question 6 (how well the fuel and renewable supply
-chains are being used).
-
-V1  Score over time          -- the overall score and its four parts, year by year
-V2  Grid losses              -- electricity made vs electricity that arrives
-V3  Clean plant use          -- plant built vs what it actually makes
-V4  The gas chain            -- gas made at home, gas used, and the gas bought by ship
-V5  Best mix                 -- what is made now and what the target mix looks like
-"""
+"""Five Plotly figures for Question 6 (how well the fuel and renewable supply."""
 
 from __future__ import annotations
 
@@ -25,7 +15,7 @@ from .config import (
     SCORE_FAIR, SCORE_GOOD,
 )
 
-# ── Dark theme helpers ────────────────────────────────────────────────────────
+# Dark theme helpers
 
 _AXIS = "#2A2F3A"
 _TICK = "#8B95A7"
@@ -76,7 +66,7 @@ def _empty(message: str) -> go.Figure:
     return _dark_theme(fig, height=380, x_title=None)
 
 
-# ── V1: Score over time ──────────────────────────────────────────────────────
+# V1: Score over time
 
 _PART_WORDS = {
     "grid_efficiency": "Electricity that arrives",
@@ -135,9 +125,7 @@ def visual1_score_over_time(score_df: pd.DataFrame) -> go.Figure:
 
     _dark_theme(fig, height=400, y_title="Score (0–100)  —  higher is better")
     fig.update_yaxes(range=[0, 105])
-    # The legend sits below the chart in its own row (never to the side),
-    # wrapping across up to two lines so all five names still fit the
-    # half-width slot.
+    # The legend sits below the chart in its own row (never to the side), wrapping
     fig.update_layout(
         margin=dict(l=58, r=46, t=45, b=92),
         legend=dict(orientation="h", x=0.5, xanchor="center", y=-0.22,
@@ -147,12 +135,11 @@ def visual1_score_over_time(score_df: pd.DataFrame) -> go.Figure:
     return fig
 
 
-# ── V2: Grid losses ──────────────────────────────────────────────────────────
+# V2: Grid losses
 
 def visual2_grid_losses(df: pd.DataFrame, unit_elec: str, factor_elec: float,
                         target_loss_benchmark: float = 15.0) -> go.Figure:
-    """How much electricity was made, how much was lost on the wires, and
-    the share that arrived."""
+    """How much electricity was made, how much was lost on the wires, and."""
     if df.empty:
         return _empty("No grid loss records for these years")
 
@@ -208,12 +195,11 @@ def visual2_grid_losses(df: pd.DataFrame, unit_elec: str, factor_elec: float,
     return fig
 
 
-# ── V3: Clean plant use ──────────────────────────────────────────────────────
+# V3: Clean plant use
 
 def visual3_renewable_plant_use(re_df: pd.DataFrame, unit_elec: str, factor_elec: float,
                                 unit_power: str, factor_power: float) -> go.Figure:
-    """Clean plant built, what it actually made, and the share of what it could
-    make."""
+    """Clean plant built, what it actually made, and the share of what it could."""
     if re_df.empty:
         return _empty("No clean plant records for these years")
 
@@ -257,12 +243,11 @@ def visual3_renewable_plant_use(re_df: pd.DataFrame, unit_elec: str, factor_elec
     return fig
 
 
-# ── V4: The gas chain ────────────────────────────────────────────────────────
+# V4: The gas chain
 
 def visual4_gas_chain(df: pd.DataFrame, lng_df: pd.DataFrame,
                       unit_gas: str = "BCF", factor_gas: float = 1.0) -> go.Figure:
-    """Gas made at home, gas used, the gas bought by ship to cover the gap, and
-    how much of the demand the country met itself."""
+    """Gas made at home, gas used, the gas bought by ship to cover the gap, and."""
     if df.empty:
         return _empty("No gas made or used in these years")
 
@@ -293,9 +278,7 @@ def visual4_gas_chain(df: pd.DataFrame, lng_df: pd.DataFrame,
     ), secondary_y=False)
 
     if not lng_df.empty:
-        # Left join keeps NaN for a year LNG was not reported; a bar simply is
-        # not drawn there.  Filling 0 would print "no gas arrived by ship",
-        # which is a claim about an unreported year.
+        # Left join keeps NaN for a year LNG was not reported; a bar simply is not drawn there.
         lng_merged = pd.merge(df[["calendar_year"]], lng_df,
                               on="calendar_year", how="left")
         lng_merged["imports_bcf"] = pd.to_numeric(lng_merged["imports_bcf"],
@@ -331,13 +314,12 @@ def visual4_gas_chain(df: pd.DataFrame, lng_df: pd.DataFrame,
     return fig
 
 
-# ── V5: Best mix ─────────────────────────────────────────────────────────────
+# V5: Best mix
 
 def visual5_best_mix(re_share_pct: float, fuel_share_pct: float,
                      unit_elec: str, factor_elec: float,
                      baseline_data: Optional[dict] = None) -> go.Figure:
-    """What is made now (left) and what the year would look like if the clean and
-    fuel targets were met (right)."""
+    """What is made now (left) and what the year would look like if the clean and."""
     labels = ["Hydro", "Solar", "Wind", "Nuclear", "Gas", "Coal"]
     colors = [TEAL, AMBER, CYAN, PURPLE, ORANGE, RED]
 
@@ -363,9 +345,7 @@ def visual5_best_mix(re_share_pct: float, fuel_share_pct: float,
     fuel_now = now[4] + now[5]                     # gas + coal
     nuclear = now[3]                               # held where it is
 
-    # The target splits everything except nuclear, which keeps the share it
-    # already has.  Scaling both halves to the target and then squeezing the
-    # total back to 100% would land the result under its own target.
+    # The target splits everything except nuclear, which keeps the share it already has.
     rest = 100.0 - nuclear
     scale_clean = (rest * re_share_pct / 100.0 / clean_now) if clean_now > 0 else 0.0
     scale_fuel = (rest * fuel_share_pct / 100.0 / fuel_now) if fuel_now > 0 else 0.0

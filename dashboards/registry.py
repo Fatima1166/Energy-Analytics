@@ -1,8 +1,6 @@
 import importlib
 
-# `units` lists the unit families a dashboard actually renders.  The sidebar
-# unit selector shows exactly these, in this order, so a dashboard is never
-# offered a unit it does not use.
+# `units` lists the unit families a dashboard actually renders.
 DASHBOARDS = [
     {
         "key": "home",
@@ -21,8 +19,7 @@ DASHBOARDS = [
         "subtitle": "Question 1 Analysis  •  Correlation Web, Top Pairs, Pair Explorer, Rolling Stability & What-if Forecast (1999–2035)",
         "icon": "data",
         "module": "dashboards.q1_parameter_relationships.page",
-        # Supply / consumption (TOE), electricity flows (GWh), capacity (MW),
-        # gas balance (BCF), CO2 (t)
+        # Supply / consumption (TOE), electricity flows (GWh), capacity (MW), gas balance
         "units": ["energy", "electricity", "power", "gas", "emission"],
     },
     {

@@ -1,31 +1,4 @@
-"""
-Supply Chain Optimization dashboard (Question 6).
-
-Question 6 asks how well the fuel and renewable energy supply chains are being
-used, so this page keeps only what that answer needs:
-
-  1. Sidebar   -- which part of the chain counts most, and which years to judge
-  2. KPI cards -- the overall score, the electricity that reaches people, and how
-                  much of the clean plant's potential is actually made
-  3. Visuals   -- the score and its four parts year by year, grid losses, clean
-                  plant use, the gas chain, and what the target mix would look like
-
-Three things are deliberately not here.  Where the supply comes from -- home
-production versus imports -- is Question 5's page, so the import share stays as
-one of the four scored parts but gets no chart of its own.  What imported gas
-costs is Question 7's page.  And the fifth score this page used to show, "fuel
-waste", was worked out from the same grid-loss numbers as the grid part, so it
-said the same thing twice; it is gone and four parts remain.
-
-Nothing here is a forecast.  Every number is a reported year judged against a
-stated standard, and the only choice the page offers is which part of the chain
-the standard is measured against most strictly.
-
-Each card names the year its own figure came from, because the record stops
-reporting grid losses, gas and imports in different years.  A year with no report
-is left blank rather than read as zero, and the overall score is then the average
-of the parts that were reported.
-"""
+"""Supply Chain Optimization dashboard (Question 6)."""
 
 from __future__ import annotations
 
@@ -46,6 +19,7 @@ from core.queries import (
 )
 from core.unit_slicer import get_units
 from core.units import display_factor
+from core.reporting import record_chart, record_filters, record_kpi, record_table, scale_frame
 from core.year_filter import get_year_filter, filter_historical_df
 
 from .charts import (
@@ -82,9 +56,6 @@ PART_WORDS = {
 }
 
 # The shared card sheet in core/styles.py pins every .kpi-balance card to a fixed
-# 225px and pushes its detail rows to the bottom, which leaves a dead band across
-# the middle of a short card.  These page-scoped selectors carry the same
-# !important but match more precisely, so they win -- and only for this page.
 _CARD_CSS = """
 <style>
   .kpi-balance.q6-kpi {
@@ -99,7 +70,7 @@ _CARD_CSS = """
 """
 
 
-# --- Sidebar controls ---
+# Sidebar controls
 
 def sidebar() -> None:
     """Called by app.py before the global unit slicer."""
@@ -138,7 +109,7 @@ def sidebar() -> None:
     st.sidebar.divider()
 
 
-# --- KPI Card UI ---
+# KPI Card UI
 
 def _kpi_card(code: str, title: str, value: str, unit: str, rows: list,
               accent: str = BLUE, icon_name: str = "supply",
@@ -181,7 +152,7 @@ def _kpi_card(code: str, title: str, value: str, unit: str, rows: list,
 """
 
 
-# --- Small readers ---
+# Small readers
 
 def _year_row(df: pd.DataFrame, year: int):
     """The row for one year, or None when that year has no report."""
@@ -203,7 +174,7 @@ def _clamp(value: float, top: float = 100.0) -> float:
     return float(min(max(value, 0.0), top))
 
 
-# --- The score itself ---
+# The score itself
 
 def _grid_frame(gen_df: pd.DataFrame, td_df: pd.DataFrame) -> pd.DataFrame:
     """Generation and grid losses side by side by year."""
@@ -233,14 +204,10 @@ def _compute_scores(grid_df: pd.DataFrame, supply_df: pd.DataFrame,
                     re_df: pd.DataFrame, gas_df: pd.DataFrame,
                     year_range: tuple, weights: dict,
                     loss_target: float) -> pd.DataFrame:
-    """Score each of the four parts (0-100, 100 = the standard is met) for every
-    year in the window, and weigh them into the overall score.  The raw figures
-    the cards read travel along in the same frame, and a part with no report for
-    a year stays blank instead of being scored as zero or as perfect."""
+    """Score each of the four parts (0-100, 100 = the standard is met) for every."""
     aim_arrived = 100.0 - float(loss_target)
 
-    # This record stops filling the import column after one year; a later zero
-    # means "not reported", not "nothing was bought".
+    # This record stops filling the import column after one year
     if supply_df.empty or not (supply_df["imports_toe"] > 0).any():
         last_import_year = 0
     else:
@@ -329,7 +296,7 @@ def _band(score: float):
     return "Needs work", RED
 
 
-# --- Main render ---
+# Main render
 
 def render() -> None:
     """Renders the Question 6 supply chain page."""
@@ -342,7 +309,7 @@ def render() -> None:
     weights = flt.get("weights", STRATEGIES[DEFAULT_STRATEGY]["weights"])
     year_start, year_end = int(year_range[0]), int(year_range[1])
 
-    # --- Reported data ---
+    # Reported data
     gen_df = filter_historical_df(run_query(Q_ELEC_GEN))
     td_df = filter_historical_df(run_query(Q_TD_LOSSES))
     ps_df = filter_historical_df(run_query(Q_PRIMARY_SUPPLY))
@@ -364,7 +331,7 @@ def render() -> None:
         st.error("Nothing was recorded for these years.")
         st.stop()
 
-    # --- Units (electricity, plant size, gas) ---
+    # Units (electricity, plant size, gas)
     units = get_units()
     unit_elec = units.get("electricity", "GWh")
     factor_elec = display_factor("electricity", unit_elec)
@@ -373,16 +340,14 @@ def render() -> None:
     unit_gas = units.get("gas", "BCF")
     factor_gas = display_factor("gas", unit_gas)
 
-    # --- Score the years ---
+    # Score the years
     grid_df = _grid_frame(gen_filt, td_filt)
     supply_df = _supply_frame(ps_filt)
     score_df = _compute_scores(grid_df, supply_df, re_filt, gas_filt,
                                year_range, weights, loss_target)
 
     def _pick(column: str, default: float = np.nan):
-        """The value from the last year in the window that reports this figure,
-        and that year, so a gap in the record never prints as a zero and never
-        borrows a year label it does not belong to."""
+        """The value from the last year in the window that reports this figure."""
         if score_df.empty or column not in score_df.columns:
             return default, year_end
         series = pd.to_numeric(score_df[column], errors="coerce").dropna()
@@ -403,8 +368,7 @@ def render() -> None:
     clean_made *= factor_elec
     plant_built *= factor_power
 
-    # The part the chosen strategy leans on hardest.  When all four carry the
-    # same weight there is no favourite, and the card says so.
+    # The part the chosen strategy leans on hardest.
     spread = max(weights.values()) - min(weights.values())
     if spread < 0.05:
         top_text = "All four parts equal"
@@ -422,18 +386,13 @@ def render() -> None:
     _, grid_colour = _band(grid_score)
     clean_word, clean_colour = _band(clean_score)
 
-    # The grid part is scored as "how much of the aim was reached", which sits
-    # high even when the loss aim is missed, so the card's own badge reads the
-    # loss against the aim directly instead.
+    # The grid part is scored as "how much of the aim was reached", which sits high
     grid_ok = loss_pct <= loss_target
     grid_badge_word = "On target" if grid_ok else "Over the aim"
     grid_badge_colour = GREEN if grid_ok else (
         AMBER if loss_pct <= loss_target * 1.25 else RED)
 
-    # ══════════════════════════════════════════════════════════════════════
-    # Three cards across four slots -- the fourth slot stays blank so each card
-    # keeps the width of a four-up row.
-    # ══════════════════════════════════════════════════════════════════════
+    # Three cards across four slots -- the fourth slot stays blank so each card keeps
     cards = [
         _kpi_card(
             code="K1",
@@ -490,9 +449,7 @@ def render() -> None:
 
     st.markdown("<div style='height:16px;'></div>", unsafe_allow_html=True)
 
-    # ══════════════════════════════════════════════════════════════════════
-    # Visual 1 -- the score and its four parts      Visual 4 -- the gas chain
-    # ══════════════════════════════════════════════════════════════════════
+    # Visual 1 -- the score and its four parts Visual 4 -- the gas chain
     score_col, gas_col = st.columns(2)
 
     with score_col:
@@ -502,8 +459,9 @@ def render() -> None:
             unsafe_allow_html=True)
         st.caption("Thick line: the overall score. Thin lines: its four parts. "
                    "The low part holds the score down.")
-        st.plotly_chart(visual1_score_over_time(score_df),
-                        use_container_width=True, config=_CHART_CONFIG)
+        fig1 = visual1_score_over_time(score_df)
+        record_chart("Supply Chain Composite Score", fig1, f"Overall score & four sub-scores ({year_start}-{year_end})")
+        st.plotly_chart(fig1, use_container_width=True, config=_CHART_CONFIG)
 
     with gas_col:
         st.markdown(
@@ -512,12 +470,11 @@ def render() -> None:
             unsafe_allow_html=True)
         st.caption("Green: gas made at home. Orange: gas used. Bars: gas bought "
                    "by ship. Dotted: share met at home.")
-        st.plotly_chart(visual4_gas_chain(gas_filt, lng_filt, unit_gas, factor_gas),
-                        use_container_width=True, config=_CHART_CONFIG)
+        fig4 = visual4_gas_chain(gas_filt, lng_filt, unit_gas, factor_gas)
+        record_chart("Natural Gas & LNG Chain", fig4, f"Domestic production, demand and LNG imports ({unit_gas})")
+        st.plotly_chart(fig4, use_container_width=True, config=_CHART_CONFIG)
 
-    # ══════════════════════════════════════════════════════════════════════
     # Visuals 2 + 3 -- where the electricity goes to waste
-    # ══════════════════════════════════════════════════════════════════════
     loss_col, plant_col = st.columns(2)
 
     with loss_col:
@@ -527,8 +484,9 @@ def render() -> None:
             unsafe_allow_html=True)
         st.caption("Blue: power made. Red: power lost on the way. "
                    "Green line: share that arrived.")
-        st.plotly_chart(visual2_grid_losses(grid_df, unit_elec, factor_elec, loss_target),
-                        use_container_width=True, config=_CHART_CONFIG)
+        fig2 = visual2_grid_losses(grid_df, unit_elec, factor_elec, loss_target)
+        record_chart("Grid Transmission & Distribution Losses", fig2, f"Generation vs T&D losses ({unit_elec})")
+        st.plotly_chart(fig2, use_container_width=True, config=_CHART_CONFIG)
 
     with plant_col:
         st.markdown(
@@ -537,24 +495,24 @@ def render() -> None:
             unsafe_allow_html=True)
         st.caption("Purple bars: plant built. Green line: what it made. "
                    "Dotted line: share of what it could make.")
-        st.plotly_chart(visual3_renewable_plant_use(re_filt, unit_elec, factor_elec,
-                                                    unit_power, factor_power),
-                        use_container_width=True, config=_CHART_CONFIG)
+        fig3 = visual3_renewable_plant_use(re_filt, unit_elec, factor_elec,
+                                           unit_power, factor_power)
+        record_chart("Clean Plant Capacity vs Generation", fig3, f"RE capacity ({unit_power}) vs output ({unit_elec})")
+        st.plotly_chart(fig3, use_container_width=True, config=_CHART_CONFIG)
 
-    # ══════════════════════════════════════════════════════════════════════
     # Visual 5 -- what is made now and the target mix
-    # ══════════════════════════════════════════════════════════════════════
     st.markdown(
         section_title("Visual 5 – What is made now and the target mix", "scenario",
                       badge=f"{re_target}% clean / {fuel_target}% fuel"),
         unsafe_allow_html=True)
     st.caption(f"Left: what each source made in {used_year}. Right: the same "
                "year with both targets met.")
-    st.plotly_chart(visual5_best_mix(re_target, fuel_target, unit_elec,
-                                     factor_elec, mix_data),
-                    use_container_width=True, config=_CHART_CONFIG)
+    fig5 = visual5_best_mix(re_target, fuel_target, unit_elec,
+                            factor_elec, mix_data)
+    record_chart(f"Actual vs Target Generation Mix ({used_year})", fig5, f"Target {re_target}% clean / {fuel_target}% fossil ({unit_elec})")
+    st.plotly_chart(fig5, use_container_width=True, config=_CHART_CONFIG)
 
-    # ---- Bottom line ----
+    # Bottom line
     line1 = (f"The chains score {composite:.1f} of 100 in {composite_year} — "
              f"{comp_word}.")
     if grid_ok:
@@ -564,3 +522,33 @@ def render() -> None:
         line2 = (f"The grid still loses {loss_pct:.1f}% on the wires against an "
                  f"aim of {loss_target:.1f}% — the chain's weakest link.")
     st.markdown(conclusion_card([line1, line2]), unsafe_allow_html=True)
+
+    # Record filters, KPIs, and unit-converted export datasets
+    record_filters({"Strategy": strategy, "Year Range": f"{year_start}-{year_end}", "Loss Target": f"{loss_target:.1f}%", "RE Target": f"{re_target}%"})
+    record_kpi(f"Composite Supply Chain Score ({composite_year})", f"{composite:.1f}", "/ 100", f"{comp_word} ({top_text})")
+    record_kpi(f"Electricity Delivered ({arrived_year})", f"{arrived:.1f}", "% delivered", f"T&D Loss {loss_pct:.1f}% vs aim {loss_target:.1f}%")
+    record_kpi(f"Clean Plant Utilisation ({used_year})", f"{used_pct:.1f}", "% of potential", f"Made {clean_made:,.0f} {unit_elec} on {plant_built:,.0f} {unit_power}")
+
+    record_table(
+        "Supply Chain Scores",
+        scale_frame(score_df, {
+            "composite_score": ("Composite Score (/100)", 1.0),
+            "grid_efficiency": ("Grid Efficiency Score", 1.0),
+            "re_utilisation": ("RE Utilisation Score", 1.0),
+            "loss_pct": ("T&D Loss (%)", 1.0),
+            "arrived_pct": ("Delivered (%)", 1.0),
+            "used_pct": ("RE Potential Used (%)", 1.0),
+            "clean_made_gwh": (f"Clean Generation ({unit_elec})", factor_elec),
+            "plant_built_mw": (f"RE Capacity ({unit_power})", factor_power),
+        }, {"calendar_year": "Year"}),
+        unit_note=f"{unit_elec}, {unit_power}",
+    )
+    record_table(
+        "Gas Balance",
+        scale_frame(gas_filt, {
+            "production_bcf": (f"Production ({unit_gas})", factor_gas),
+            "consumption_bcf": (f"Consumption ({unit_gas})", factor_gas),
+            "gap_bcf": (f"Gas Gap ({unit_gas})", factor_gas),
+        }, {"calendar_year": "Year"}),
+        unit_note=unit_gas,
+    )

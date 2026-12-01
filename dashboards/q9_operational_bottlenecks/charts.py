@@ -1,17 +1,4 @@
-"""
-dashboards/q9_operational_bottlenecks/charts.py
-Four Plotly visuals for the Operational Bottlenecks dashboard (Q9), in two rows
-of two.  Each one answers part of "what are the operational bottlenecks in fossil
-and renewable energy supplies?":
-
-V1  Which choke point hurts most      -- ranked 0-100 severity bars
-V2  How long plant has sat idle       -- utilisation trends, fossil vs clean
-V3  The energy that never came out    -- what plant could make vs what it made
-V4  The gas shortfall                 -- gas used vs gas made at home
-
-Charts are dumb: every value is pre-computed by
-core/operational_bottlenecks.py -- no analysis happens here.
-"""
+"""Four Plotly visuals for the Operational Bottlenecks dashboard (Q9), in two rows."""
 
 from __future__ import annotations
 
@@ -28,7 +15,7 @@ from .config import (
     BENCHMARK_FOSSIL_CF_PCT,
 )
 
-# ── Dark theme helpers ────────────────────────────────────────────────────────
+# Dark theme helpers
 _AXIS = "#2A2F3A"
 _TICK = "#8B95A7"
 _TEXT = "#C8CDD6"
@@ -39,8 +26,7 @@ _GRID = "rgba(255,255,255,0.10)"
 
 def _dark_theme(fig, height: int = 380, y_title: Optional[str] = None,
                 x_title: Optional[str] = "Year", legend_h: bool = True):
-    """Shared skin.  Every visual on this page sits in a half-width row, so the
-    side margins stay tight and the legend is set small enough to fit the paper."""
+    """Shared skin. Every visual on this page sits in a half-width row, so the."""
     legend_cfg = (
         dict(orientation="h", y=-0.26, x=0.5, xanchor="center",
              font=dict(size=9.5, color=_TEXT))
@@ -84,7 +70,7 @@ def _year_tag(year) -> str:
     return f" ({int(y)})" if y == y else ""
 
 
-# ══════════════════════ V1: Which choke point hurts most ═════════════════════
+# V1: Which choke point hurts most
 def visual1_severity_scorecard(scorecard: pd.DataFrame) -> go.Figure:
     """Ranked horizontal bars: how badly each bottleneck limits supply (0-100)."""
     fig = go.Figure()
@@ -97,8 +83,7 @@ def visual1_severity_scorecard(scorecard: pd.DataFrame) -> go.Figure:
     vals = sc["severity"].tolist()
     colors = [severity_color(v) for v in vals]
     fams = [FAMILIES.get(f, f) for f in sc["family"]]
-    # Each stream is reported through a different last year, so every reading
-    # carries the year it was actually taken -- never one shared snapshot.
+    # Each stream is reported through a different last year, so every reading carries
     reads = [f"{r}{_year_tag(y)}" for r, y in zip(sc["reading"], sc["obs_year"])]
 
     fig.add_trace(go.Bar(
@@ -117,8 +102,7 @@ def visual1_severity_scorecard(scorecard: pd.DataFrame) -> go.Figure:
                   annotation_text="45 = serious", annotation_position="top",
                   annotation_font_size=9, annotation_font_color=_TICK)
 
-    # half-width row: the plain-language names are short enough to live inside a
-    # narrow left margin, which leaves the bars room to be read at all
+    # half-width row: the plain-language names are short enough to live inside a narrow
     fig.update_layout(
         template="plotly_dark", paper_bgcolor=_PAPER, plot_bgcolor=_PLOT,
         height=420, margin=dict(l=142, r=36, t=44, b=48),
@@ -131,7 +115,7 @@ def visual1_severity_scorecard(scorecard: pd.DataFrame) -> go.Figure:
     return fig
 
 
-# ══════════════════════ V2: How long plant has sat idle ═════════════════════
+# V2: How long plant has sat idle
 def visual2_capacity_factor_trend(df: pd.DataFrame) -> go.Figure:
     """How much of their size fossil and clean plant actually make, year by year."""
     fig = go.Figure()
@@ -165,7 +149,7 @@ def visual2_capacity_factor_trend(df: pd.DataFrame) -> go.Figure:
     return fig
 
 
-# ══════════════════════ V3: The energy that never came out ═══════════════════
+# V3: The energy that never came out
 def visual3_capability_gap(df: pd.DataFrame, factor_gwh: float, unit_gwh: str) -> go.Figure:
     """What all the plant could make in a year vs what it made; the gap is idle."""
     fig = go.Figure()
@@ -199,7 +183,7 @@ def visual3_capability_gap(df: pd.DataFrame, factor_gwh: float, unit_gwh: str) -
     return fig
 
 
-# ══════════════════════ V4: The gas shortfall ════════════════════════════════
+# V4: The gas shortfall
 def visual4_gas_supply_gap(df: pd.DataFrame, factor_gas: float, unit_gas: str) -> go.Figure:
     """Gas the country uses vs gas it makes at home; the shaded gap must be bought."""
     fig = go.Figure()

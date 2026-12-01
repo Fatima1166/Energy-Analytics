@@ -1,18 +1,4 @@
-"""
-dashboards/q7_forecast_cost/charts.py
-
-Five Plotly figures for Question 7 (what electricity bought from power producers
-costs, and what it will cost).
-
-V1  What is paid now       -- the measured bill by source, and what a unit cost
-V2  The forecast bill      -- one path per build-out case up to the horizon
-V3  Where the money goes   -- walk from the measured bill to the forecast bill
-V4  What one unit costs    -- average buying price, measured then one path per case
-V5  Fuel prices and trust  -- the fuel-price band, and the model's average error
-
-Presentation only: every number is computed by core/cost_forecast.py or by the
-page, and arrives here ready to draw.
-"""
+"""Five Plotly figures for Question 7 (what electricity bought from power producers."""
 
 from __future__ import annotations
 
@@ -26,7 +12,7 @@ from core.cost_forecast import COST_SCENARIO_COLORS, HISTORY_END, TECH_COLORS
 
 from .config import AMBER, BLUE, GREEN, LIGHT, RED, SLATE, TECHS_SHOWN
 
-# ── Dark theme helpers ────────────────────────────────────────────────────────
+# Dark theme helpers
 
 _AXIS = "#2A2F3A"
 _TICK = "#8B95A7"
@@ -58,8 +44,7 @@ def _dark_theme(fig, height: int = 380, x_title: Optional[str] = "Year",
                      tickfont=dict(size=11, color=_TICK))
     fig.update_yaxes(gridcolor=_AXIS, zerolinecolor=_AXIS,
                      tickfont=dict(size=11, color=_TICK))
-    # Titles are only set here when given, so titles placed on one panel by the
-    # caller are never wiped out by the shared theme.
+    # Titles are only set here when given, so titles placed on one panel by the caller
     if x_title:
         fig.update_xaxes(title=dict(text=x_title, font=dict(size=11.5, color=_TEXT)))
     return fig
@@ -92,12 +77,11 @@ def _ccol(tech: str) -> str:
     return f"cost_{tech.lower().replace(' ', '')}_usd"
 
 
-# ── V1: what is paid now ─────────────────────────────────────────────────────
+# V1: what is paid now
 
 def visual1_cost_so_far(hist: pd.DataFrame, unit_cost: str = "USD bn",
                         factor_cost: float = 1.0) -> go.Figure:
-    """Left: the bill for what was made, stacked by source.
-    Right: what one unit cost, and the part of the bill that is fuel."""
+    """Left: the bill for what was made, stacked by source."""
     h = hist[hist["calendar_year"] >= 2000]
     if h.empty:
         return _empty("No measured cost years to show yet")
@@ -110,8 +94,6 @@ def visual1_cost_so_far(hist: pd.DataFrame, unit_cost: str = "USD bn",
     years = h["calendar_year"].values
 
     # A stacked area cannot hold a gap, so the bill is drawn only for the years
-    # in which every shown source has a reading -- and a source the engine never
-    # prices at all is left off the stack instead of being given a zero bill.
     shown = [(t, _ccol(t)) for t in TECHS_SHOWN
              if _ccol(t) in h.columns and h[_ccol(t)].notna().any()]
     if shown:
@@ -150,7 +132,7 @@ def visual1_cost_so_far(hist: pd.DataFrame, unit_cost: str = "USD bn",
     return _dark_theme(fig, height=400, x_title=None)
 
 
-# ── V2: the forecast bill ────────────────────────────────────────────────────
+# V2: the forecast bill
 
 def visual2_forecast_bill(hist: pd.DataFrame, fc: pd.DataFrame, cases: List[str],
                           case_words: dict, unit_cost: str = "USD bn",
@@ -204,12 +186,11 @@ def visual2_forecast_bill(hist: pd.DataFrame, fc: pd.DataFrame, cases: List[str]
     return _boundary(_dark_theme(fig, height=420, x_title=None))
 
 
-# ── V3: where the money goes ────────────────────────────────────────────────
+# V3: where the money goes
 
 def visual3_where_money_goes(labels: List[str], measures: List[str],
                              values: List[float], unit_cost: str = "USD bn") -> go.Figure:
-    """Step by step, what adds to the bill and what takes away, between the
-    last reported year and the horizon year."""
+    """Step by step, what adds to the bill and what takes away, between the."""
     if not labels or not values:
         return _empty("Nothing to walk yet")
 
@@ -233,7 +214,7 @@ def visual3_where_money_goes(labels: List[str], measures: List[str],
     return _dark_theme(fig, height=420, x_title=None)
 
 
-# ── V4: what one unit costs ─────────────────────────────────────────────────
+# V4: what one unit costs
 
 def visual4_unit_price(hist: pd.DataFrame, fc: pd.DataFrame, cases: List[str],
                        case_words: dict) -> go.Figure:
@@ -268,7 +249,7 @@ def visual4_unit_price(hist: pd.DataFrame, fc: pd.DataFrame, cases: List[str],
     return _boundary(_dark_theme(fig, height=380, x_title=None))
 
 
-# ── V5: fuel prices and how far to trust the guess ──────────────────────────
+# V5: fuel prices and how far to trust the guess
 
 _MODEL_WORDS = {
     "GDP-Driver": "Growth tied to the economy",
@@ -279,8 +260,7 @@ _MODEL_WORDS = {
 def visual5_fuel_and_trust(sensitivity: pd.DataFrame, backtest: dict,
                            fuel_labels: List[str], unit_cost: str = "USD bn",
                            factor_cost: float = 1.0) -> go.Figure:
-    """Left: what the fuel-price assumption does to the forecast bill.
-    Right: how far the model was off on years it had not been shown."""
+    """Left: what the fuel-price assumption does to the forecast bill."""
     fig = make_subplots(rows=1, cols=2, column_widths=[1.1, 1.0],
                         horizontal_spacing=0.12,
                         subplot_titles=["If fuel prices rise faster or slower",
@@ -299,8 +279,7 @@ def visual5_fuel_and_trust(sensitivity: pd.DataFrame, backtest: dict,
                 x=years, y=sens[col] * factor_cost, name=label, mode="lines",
                 line=dict(color=band_colors[idx % 3], width=2.6 if is_base else 1.6,
                           dash=None if is_base else "dash"),
-                # Filling each half against the line before it shades the whole
-                # band from the slowest fuel rise to the fastest one.
+                # Filling each half against the line before it shades the whole band
                 fill="tonexty" if idx in (1, 2) else None,
                 fillcolor="rgba(148, 163, 184, 0.10)" if idx in (1, 2) else None,
                 hovertemplate=f"{label}: %{{y:,.2f}} {unit_cost}<extra></extra>",

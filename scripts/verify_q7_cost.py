@@ -1,12 +1,4 @@
-"""
-scripts/verify_q7_cost.py -- run the Q7 power-producer cost engine against MySQL.
-
-Standalone verification and audit trail for Question 7:
-"What is the forecasted cost of energy power producers?"
-
-Usage:
-    .venv\\Scripts\\python.exe scripts\\verify_q7_cost.py
-"""
+"""run the Q7 power-producer cost engine against MySQL."""
 
 from __future__ import annotations
 
@@ -132,9 +124,7 @@ def main() -> int:
     if hist["avg_usd_per_mwh"].min() < 15.0:
         print("  [FAIL] blended price fell below the unit-cost floor")
         ok = False
-    # A source the record never reported carries no cost: it reads blank (NaN)
-    # under the no-bridge rule, which is correct.  Only a genuine non-zero cost
-    # attributed to it would be wrong.
+    # A source the record never reported carries no cost: it reads blank (NaN) under
     _other_re_cost = float(last["cost_otherre_usd"])
     if not pd.isna(_other_re_cost) and _other_re_cost != 0.0:
         print("  [FAIL] cost charged to a source the record never reported")

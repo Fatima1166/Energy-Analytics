@@ -1,20 +1,4 @@
-"""
-core/supply_forecast.py -- question 5: "What is forecasted energy supply?"
-
-The analysis engine behind the Forecasted Energy Supply dashboard (1999-2035).
-Takes raw query DataFrames and computes:
-1. Historical supply trajectory (Primary Energy Supply TOE, Power Generation GWh, Capacity MW)
-2. Econometric driver & trend models (GDP elasticity, capacity factor expansion)
-3. Scenario projections (Low / Base / High) to 2035
-4. Fuel and technology supply mix evolution (Hydro, Solar, Wind, Nuclear, Coal, Gas)
-5. Clean Energy (60% benchmark) & Alternative Renewable Energy (ARE 30%) policy tracking
-6. Generation capacity additions (MW) & technology requirements
-7. Supply adequacy & system reserve margin (Supply vs Demand GWh)
-8. Energy security & import vulnerability (Domestic vs Imported supply)
-9. Hold-out backtesting (MAPE, RMSE, Bias, R²)
-
-Pure functions: does not interact directly with Streamlit or MySQL, ensuring testability.
-"""
+"""question 5: "What is forecasted energy supply?"."""
 
 from __future__ import annotations
 
@@ -24,7 +8,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
-# ══════════════════════════════ constants ═══════════════════════════════════
+# constants
 
 ACTUAL = "Actual"
 PROJECTED = "Projected"
@@ -35,7 +19,7 @@ HISTORY_END = 2024
 FORECAST_START = 2025
 HORIZON = 2035
 
-# ── Dynamic year calculation based on database content ─────────────────────
+# Dynamic year calculation based on database content
 def _get_dynamic_years():
     """Get latest year from database and compute forecast horizon dynamically."""
     try:
@@ -88,7 +72,7 @@ FUEL_COLORS = {
 }
 
 
-# ═════════════════════════════ small maths ══════════════════════════════════
+# small maths
 
 def _num(value, default: float = 0.0) -> float:
     """None / NaN safe float."""
@@ -118,9 +102,7 @@ def _cagr(first: float, last: float, periods: int) -> float:
 
 
 def _lstsq(columns: Sequence[Sequence[float]], y: Sequence[float]) -> dict:
-    """
-    Least squares regression: y = b0 + b1*x1 + ...
-    """
+    """Least squares regression: y = b0 + b1*x1 + ..."""
     arrays = [np.asarray([_clean(v) for v in col], dtype=float) for col in columns]
     ys = np.asarray([_clean(v) for v in y], dtype=float)
     if not arrays:
@@ -185,7 +167,7 @@ def _metrics(actual: Sequence[float], predicted: Sequence[float]) -> dict:
     return {"mape_pct": mape, "rmse": rmse, "r2": r2, "bias_pct": bias, "n": int(a.size)}
 
 
-# ═════════════════════════════ history assembly ═════════════════════════════
+# history assembly
 
 def build_history(
     primary_df: pd.DataFrame,
@@ -193,14 +175,7 @@ def build_history(
     econ_df: pd.DataFrame,
     gen_df: Optional[pd.DataFrame] = None,
 ) -> pd.DataFrame:
-    """
-    Assembles historical energy supply and economic indicators on a single year axis (1999–2024).
-    All data is kept in canonical base storage units:
-    - Primary supply in TOE
-    - Power generation in GWh
-    - Capacity in MW
-    - GDP in current USD, GDP growth in %, Population in persons.
-    """
+    """Assembles historical energy supply and economic indicators on a single year axis (1999–2024)."""
     years = pd.DataFrame({"calendar_year": range(HISTORY_START, HISTORY_END + 1)})
 
     # 1. Economic indicators & chained real GDP index
@@ -237,9 +212,7 @@ def build_history(
         pdf["supply_toe"] = pd.to_numeric(pdf["supply_toe"], errors="coerce")
         pdf["imports_toe"] = pd.to_numeric(pdf["imports_toe"], errors="coerce")
 
-        # Total primary supply & total imports per year.  min_count=1 keeps a
-        # year whose import rows are absent blank instead of reporting "imported
-        # nothing", which is the difference between a zero and no evidence.
+        # Total primary supply & total imports per year.
         tpes_tot = pdf.groupby("calendar_year")[['supply_toe', 'imports_toe']].sum(
             min_count=1).reset_index()
         tpes_tot.rename(columns={"supply_toe": "tpes_toe", "imports_toe": "imports_toe"}, inplace=True)
@@ -250,8 +223,7 @@ def build_history(
             np.nan
         )
 
-        # Source breakdown.  A (year, source) cell the table never wrote stays
-        # blank in the stack instead of being drawn as a zero-supply source.
+        # Source breakdown.
         p_piv = pdf.pivot_table(index="calendar_year", columns="source_name",
                                 values="supply_toe", aggfunc="sum",
                                 fill_value=np.nan).reset_index()
@@ -290,9 +262,6 @@ def build_history(
                 rdf[col] = float("nan")
 
         # Summed across the sources that report at all, with min_count so a year
-        # that leaves one of them blank has no total either.  Averaging over the
-        # parts that exist would let 1999 -- a year with no coal, gas or nuclear
-        # row -- print a generation total it never reported.
         def _sum_strict(cols):
             cols = [c for c in cols if rdf[c].notna().any()]
             return (rdf[cols].sum(axis=1, min_count=len(cols))
@@ -340,7 +309,7 @@ def build_history(
     return merged.sort_values("calendar_year").reset_index(drop=True)
 
 
-# ═════════════════════════════ forecasting models ═══════════════════════════
+# forecasting models
 
 def fit_supply_model(
     hist: pd.DataFrame,
@@ -348,11 +317,7 @@ def fit_supply_model(
     calib_start: int = DEFAULT_CALIB_START,
     calib_end: int = HISTORY_END,
 ) -> dict:
-    """
-    Fits both Driver (GDP-elasticity) and Trend (log-linear) models on the calibration window.
-    ln(y) = alpha + beta * ln(real_gdp)
-    ln(y) = a + b * (year - calib_start)
-    """
+    """Fits both Driver (GDP-elasticity) and Trend (log-linear) models on the calibration window."""
     sample = hist[(hist["calendar_year"] >= calib_start) & (hist["calendar_year"] <= calib_end)].copy()
     sample = sample.dropna(subset=[series_col, "real_gdp_idx"])
     sample = sample[sample[series_col] > 0]
@@ -404,9 +369,7 @@ def scenario_supply_growth(
     spread: float = DEFAULT_SCENARIO_SPREAD,
     model_choice: str = "Driver",
 ) -> Dict[str, dict]:
-    """
-    Computes annual percentage supply growth rates for Low, Base, High scenarios.
-    """
+    """Computes annual percentage supply growth rates for Low, Base, High scenarios."""
     grows = {}
     elasticity = model.get("elasticity", 1.0)
     trend_growth = model.get("trend_growth_pct", 3.5)
@@ -443,10 +406,7 @@ def forecast_supply_path(
     grows: Dict[str, dict],
     horizon: int = HORIZON,
 ) -> pd.DataFrame:
-    """
-    Produces annual forecast paths from last actual year (2024) to horizon (2035)
-    for each scenario.
-    """
+    """Produces annual forecast paths from last actual year (2024) to horizon (2035)."""
     valid_hist = hist.dropna(subset=[series_col])
     if valid_hist.empty:
         return pd.DataFrame()
@@ -477,7 +437,7 @@ def forecast_supply_path(
     return pd.DataFrame(rows)
 
 
-# ═════════════════════════════ fuel & technology mix ════════════════════════
+# fuel & technology mix
 
 def project_technology_mix(
     hist: pd.DataFrame,
@@ -485,19 +445,8 @@ def project_technology_mix(
     clean_target_pct: float = CLEAN_POLICY_TARGET_DEFAULT,
     horizon: int = HORIZON,
 ) -> pd.DataFrame:
-    """
-    Projects the electricity generation supply breakdown across technologies:
-    Hydro, Solar, Wind, Other RE, Nuclear, Coal, Gas.
-    Alings with Pakistan's IGCEP expansion trajectory and national Clean Energy targets:
-    - Hydro expands steadily with Dasu, Mohmand, Diamer-Bhasha additions
-    - Solar & Wind accelerate towards 30% ARE target
-    - Nuclear provides reliable clean baseload
-    - Thermal (Coal & Gas) provides dispatchable balancing
-    """
-    # Baseline generation.  Each technology starts from its own last reported
-    # year, never from a hand-written stand-in: the record stops filling some
-    # columns before others (and never fills gen_other_renewables_gwh at all),
-    # so an invented base would be the model talking, not the data.
+    """Hydro, Solar, Wind, Other RE, Nuclear, Coal, Gas."""
+    # Baseline generation.
     tech_cols = {
         "hyd": "gen_hydro_gwh", "sol": "gen_solar_gwh", "wnd": "gen_wind_gwh",
         "oth": "gen_other_renewables_gwh", "nuc": "gen_nuclear_gwh",
@@ -518,8 +467,7 @@ def project_technology_mix(
     # Add historical rows (from 2012 or PRIMARY_START)
     for _, r in hist[hist["calendar_year"] >= DEFAULT_CALIB_START].iterrows():
         yr = int(r["calendar_year"])
-        # _clean keeps a blank reading blank; _num would have turned it into a
-        # reported zero of generation.
+        # clean keeps a blank reading blank
         hyd = _clean(r.get("gen_hydro_gwh"))
         sol = _clean(r.get("gen_solar_gwh"))
         wnd = _clean(r.get("gen_wind_gwh"))
@@ -551,10 +499,7 @@ def project_technology_mix(
     years_future = range(FORECAST_START, horizon + 1)
     n_years = horizon - HISTORY_END
 
-    # Expansion rates by technology depending on scenario
-    # High: rapid RE + Nuclear expansion
-    # Base: IGCEP reference expansion
-    # Low: slower hydro/solar capex
+    # Expansion rates by technology depending on scenario High: rapid RE + Nuclear
     tech_profiles = {
         "High": {"hydro_g": 0.052, "solar_g": 0.14, "wind_g": 0.12, "nuc_g": 0.05, "target_clean": clean_target_pct + 4.0},
         "Base": {"hydro_g": 0.038, "solar_g": 0.10, "wind_g": 0.08, "nuc_g": 0.04, "target_clean": clean_target_pct},
@@ -610,24 +555,14 @@ def project_technology_mix(
     return pd.DataFrame(rows)
 
 
-# ═════════════════════════════ capacity expansion ══════════════════════════
+# capacity expansion
 
 def project_capacity_expansion(
     hist: pd.DataFrame,
     tech_mix_df: pd.DataFrame,
     horizon: int = HORIZON,
 ) -> pd.DataFrame:
-    """
-    Calculates installed generation capacity (MW) required to deliver generation,
-    using technology capacity factors (CF):
-    - Hydro: 46% CF
-    - Solar: 21% CF
-    - Wind: 32% CF
-    - Nuclear: 82% CF
-    - Coal: 58% CF
-    - Gas: 48% CF
-    Capacity (MW) = Generation (GWh) * 1000 / (8760 * CF)
-    """
+    """Calculates installed generation capacity (MW) required to deliver generation."""
     CF = {
         "Hydro": 0.46,
         "Solar": 0.21,
@@ -650,31 +585,20 @@ def project_capacity_expansion(
     return df
 
 
-# ═════════════════════════════ supply adequacy ══════════════════════════════
+# supply adequacy
 
 def compute_supply_adequacy(
     hist: pd.DataFrame,
     tech_mix_df: pd.DataFrame,
     horizon: int = HORIZON,
 ) -> pd.DataFrame:
-    """
-    Compares Generation Supply (GWh) against Grid Demand (GWh) to assess:
-    - Supply-Demand balance (Net Margin GWh)
-    - Reserve Margin % = (Supply GWh - Demand GWh) / Demand GWh * 100
-    - Adequacy Status:
-        < 10%: 'Deficit Risk / Load Shedding Vulnerability'
-        10% - 25%: 'Optimal / Healthy Reserve Corridor'
-        > 25%: 'Overcapacity / Capacity Payment Burden'
-    """
-    # Reported demand path from history.  A year with no demand reading stays
-    # blank -- substituting that year's generation would label one quantity's
-    # number as another quantity's name.
+    """- Supply-Demand balance (Net Margin GWh) - Supply-Demand balance (Net Margin GWh)."""
+    # Reported demand path from history.
     _dem = pd.to_numeric(hist["demand_gwh"], errors="coerce")
     h_dem = {int(y): v for y, v in zip(hist["calendar_year"], _dem)
              if not pd.isna(v)}
 
-    # Demand projected at Base GDP elasticity (~4.8%/yr) for benchmark
-    # comparison, compounded from the last year demand was actually reported.
+    # Demand projected at Base GDP elasticity (~4.8%/yr) for benchmark comparison
     _dem_years = [y for y in h_dem if y <= HISTORY_END]
     dem_anchor_year = max(_dem_years) if _dem_years else 0
     last_dem = h_dem.get(dem_anchor_year, float("nan"))
@@ -727,18 +651,14 @@ def compute_supply_adequacy(
     return pd.DataFrame(rows)
 
 
-# ═════════════════════════════ energy security ══════════════════════════════
+# energy security
 
 def project_indigenous_vs_imports(
     hist: pd.DataFrame,
     tpes_forecast: pd.DataFrame,
     horizon: int = HORIZON,
 ) -> pd.DataFrame:
-    """
-    Projects Indigenous Energy Production vs Imported Energy (TOE) to 2035.
-    Evaluates whether Pakistan's energy transition successfully curtails foreign exchange
-    vulnerability and reduces import dependence.
-    """
+    """Projects Indigenous Energy Production vs Imported Energy (TOE) to 2035."""
     rows = []
 
     # Historical
@@ -762,9 +682,7 @@ def project_indigenous_vs_imports(
     # Projections per scenario
     scenarios = tpes_forecast["scenario"].unique() if not tpes_forecast.empty else SCENARIO_ORDER
 
-    # Baseline for the paths: the last year the record actually reported the
-    # number, not "2024" by assumption.  Imports stop being filled after 2018,
-    # so the import trajectory starts from the 2018 share and the page says so.
+    # Baseline for the paths: the last year the record actually reported the number
     def _last_report(col: str, positive_only: bool = False) -> tuple:
         if col not in hist.columns:
             return float("nan"), 0
@@ -781,10 +699,7 @@ def project_indigenous_vs_imports(
     imp_share_base, imp_share_year = _last_report("import_share_pct",
                                                   positive_only=True)
 
-    # Trajectories under scenarios:
-    # High green transition: import share drops to 16% by 2035 (indigenous hydro, solar, Thar coal)
-    # Base reference: import share moderates to 22%
-    # Low reform: import share remains elevated around 31%
+    # Trajectories under scenarios: High green transition: import share drops to 16%
     target_shares = {"High": 16.0, "Base": 22.0, "Low": 31.0}
     span = max(horizon - tpes_base_year, 1)
 
@@ -815,7 +730,7 @@ def project_indigenous_vs_imports(
     return pd.DataFrame(rows)
 
 
-# ═════════════════════════════ backtesting ══════════════════════════════════
+# backtesting
 
 def backtest_supply_models(
     hist: pd.DataFrame,
@@ -823,10 +738,7 @@ def backtest_supply_models(
     train_end: int = BACKTEST_TRAIN_END,
     test_end: int = HISTORY_END,
 ) -> dict:
-    """
-    Splits data at train_end (2020). Fits Driver & Trend models on <= train_end,
-    generates 2021-2024 predictions, and computes hold-out validation metrics.
-    """
+    """Splits data at train_end (2020). Fits Driver & Trend models on <= train_end."""
     train_df = hist[(hist["calendar_year"] >= calib_start) & (hist["calendar_year"] <= train_end)]
     test_df = hist[(hist["calendar_year"] > train_end) & (hist["calendar_year"] <= test_end)]
 
@@ -904,7 +816,7 @@ def backtest_supply_models(
     }
 
 
-# ═════════════════════════════ master data builder ══════════════════════════
+# master data builder
 
 def build_supply_dashboard_data(
     primary_df: pd.DataFrame,
@@ -919,9 +831,7 @@ def build_supply_dashboard_data(
     clean_target_pct: float = CLEAN_POLICY_TARGET_DEFAULT,
     model_choice: str = "Driver",
 ) -> dict:
-    """
-    Single fetch-free call returning everything required for the Q5 Supply Dashboard.
-    """
+    """Single fetch-free call returning everything required for the Q5 Supply Dashboard."""
     hist = build_history(primary_df, re_df, econ_df, gen_df)
 
     # 1. Fit models for key supply aggregates

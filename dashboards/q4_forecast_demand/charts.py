@@ -1,18 +1,4 @@
-"""
-charts.py -- visuals for the Forecasted Energy Demand dashboard (question 4).
-
-Four figures, all of them part of the answer to "what will demand be?":
-
-V1  Demand so far        -- electricity, gas and total energy, in real terms
-                            and as growth from the first year
-V2  Scenario paths       -- the low, planned and high demand futures
-V3  Sector mix           -- which sectors use the electricity
-V4  Trust in the guess   -- how far off the model was on years it had not seen
-V5  Province trajectory  -- historical and projected provincial demand over time
-
-Every forecast year is drawn dashed and every year we measured is drawn solid,
-so a guessed point is never mistaken for a real one.
-"""
+"""visuals for the Forecasted Energy Demand dashboard (question 4)."""
 
 from __future__ import annotations
 
@@ -30,7 +16,7 @@ from core.demand_forecast import (
     series_spec,
 )
 
-# ═══════════════════════════ shared dark theme ═══════════════════════════════
+# shared dark theme
 
 _AXIS = "#2A2F3A"
 _TICK = "#8B95A7"
@@ -64,7 +50,6 @@ def _dark_theme(fig, height: int = 370, y_title: Optional[str] = None,
     fig.update_yaxes(gridcolor=_AXIS, zerolinecolor=_AXIS,
                      tickfont=dict(size=11, color=_TICK))
     # Only set the title when one is supplied -- passing title=None would wipe
-    # the per-panel titles that multi-axis charts set themselves before this call.
     if x_title:
         fig.update_xaxes(title=dict(text=x_title, font=dict(size=11.5, color=_TEXT)))
     if y_title:
@@ -94,7 +79,7 @@ def _boundary(fig, year: Optional[int], text: str = "Measured here ◀ | ▶ For
     return fig
 
 
-# ═════════════════ V1: demand so far ═════════════════════════════════════════
+# V1: demand so far
 
 def visual1_history_trends(hist: pd.DataFrame, keys: Sequence[str],
                            year_range: tuple, unit_energy: str = "TOE",
@@ -146,7 +131,7 @@ def visual1_history_trends(hist: pd.DataFrame, keys: Sequence[str],
     return _dark_theme(fig, height=380, x_title=None)
 
 
-# ════════════ V2: the three demand paths to the horizon ══════════════════════
+# V2: the three demand paths to the horizon
 
 def visual2_scenario_fans(bands: Dict[str, pd.DataFrame], hist: pd.DataFrame,
                           keys: Sequence[str], scenarios: Sequence[str],
@@ -212,7 +197,7 @@ def visual2_scenario_fans(bands: Dict[str, pd.DataFrame], hist: pd.DataFrame,
     return _dark_theme(fig, height=380, x_title=None)
 
 
-# ═════════════════ V3: who uses the electricity ══════════════════════════════
+# V3: who uses the electricity
 
 def visual3_sector_mix(sectors: dict, horizon: int, unit_elec: str = "GWh",
                        factor: float = 1.0, scenario: str = "Base"):
@@ -251,7 +236,7 @@ def visual3_sector_mix(sectors: dict, horizon: int, unit_elec: str = "GWh",
     return _dark_theme(fig, height=400, x_title=f"Electricity used ({unit_elec})", y_title="Sector")
 
 
-# ═════════════════ V4: how far to trust the forecast ═════════════════════════
+# V4: how far to trust the forecast
 
 def visual4_reliability(metrics: pd.DataFrame, train_end: int, test_end: int):
     """Average error per series and model on the years the model had not seen."""
@@ -282,7 +267,7 @@ def visual4_reliability(metrics: pd.DataFrame, train_end: int, test_end: int):
     return _dark_theme(fig, height=400, legend_h=False, x_title="Average error (%)  — shorter bar is better", y_title="What the model forecasts")
 
 
-# ═════════════════ V5: provincial demand trajectories ═════════════════════════
+# V5: provincial demand trajectories
 
 PROVINCE_COLORS = {
     "Punjab": "#00A6FB",         # Electric Blue

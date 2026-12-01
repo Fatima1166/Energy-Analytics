@@ -1,11 +1,6 @@
 # Configuration for the Supply Chain dashboard (Question 6).
-#
-# Question 6 asks how well the fuel and renewable supply chains are being used,
-# so this file holds only what that answer needs: the standards each part is
-# judged against, the four parts that make up the overall score, and the
-# strategies that decide which part matters most.
 
-# --- Standards (a part scoring 100 has met its standard) --------------------
+# Standards (a part scoring 100 has met its standard)
 BENCHMARK_IMPORT_DEPENDENCY_MAX = 30.0  # % of supply bought from abroad
 BENCHMARK_RE_UTILISATION_MIN = 75.0     # % of clean plant you would expect it to make
 BENCHMARK_GAS_SELFSUFFICIENCY = 70.0    # % of gas demand met at home
@@ -14,20 +9,9 @@ BENCHMARK_GAS_SELFSUFFICIENCY = 70.0    # % of gas demand met at home
 SCORE_GOOD = 75.0
 SCORE_FAIR = 50.0
 
-# --- The four parts of the overall score ------------------------------------
-# Each is a 0-100 score computed in page.py:
-#   grid_efficiency        -- electricity that arrives vs electricity generated
-#   re_utilisation         -- what clean plant makes vs what it could make
-#   import_independence    -- how little of the supply is bought from abroad
-#   gas_self_sufficiency   -- how much gas demand is met at home
-#
-# A fifth part used to sit here ("fuel waste"), but it was worked out from the
-# same grid-loss numbers as grid_efficiency, so it said the same thing twice and
-# pulled the score in one direction twice over. It is gone.
+# The four parts of the overall score Each is a 0-100 score computed in page.py
 
-# --- Strategies ---------------------------------------------------------------
-# One entry per choice in the sidebar. Each sets a clean-energy target, a grid
-# loss target, and how much weight each of the four parts carries.
+# Strategies One entry per choice in the sidebar.
 STRATEGIES = {
     "All four parts equally": {
         "re_target": 40,
@@ -88,7 +72,7 @@ STRATEGIES = {
 
 DEFAULT_STRATEGY = "All four parts equally"
 
-# --- Palette ------------------------------------------------------------------
+# Palette
 GREEN = "#10B981"
 BLUE = "#00A6FB"
 AMBER = "#F59E0B"

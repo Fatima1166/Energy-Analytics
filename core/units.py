@@ -1,10 +1,4 @@
-"""
-core/units.py -- unit registry and conversion engine.
-
-Data is stored in one base unit per domain (TOE, GWh, MW, BCF, t, USD).
-The sidebar picks a display unit; values convert at render time as
-value_display = value_base * display_factor(domain, unit).
-"""
+"""unit registry and conversion engine."""
 
 from __future__ import annotations
 
@@ -13,9 +7,7 @@ from typing import Dict, Optional
 
 import pandas as pd
 
-# ---------------------------------------------------------------------------
 # 1. Domains and their sidebar options
-# ---------------------------------------------------------------------------
 DOMAIN_ORDER = ["energy", "electricity", "power", "gas", "emission", "economic", "cost"]
 
 DOMAINS: Dict[str, dict] = {
@@ -77,9 +69,7 @@ DOMAINS: Dict[str, dict] = {
     },
 }
 
-# ---------------------------------------------------------------------------
-# 2. Factors:  value_in_base = value * _TO_BASE[unit]
-# ---------------------------------------------------------------------------
+# 2. Factors: value_in_base = value * _TO_BASE[unit]
 _TO_BASE: Dict[str, float] = {
     # energy (base TOE)
     "TOE": 1.0, "KTOE": 1e3, "MTOE": 1e6,
@@ -148,9 +138,7 @@ def domain_of(unit: str) -> Optional[str]:
     return None
 
 
-# ---------------------------------------------------------------------------
 # 3. Conversion helpers
-# ---------------------------------------------------------------------------
 def display_factor(domain: str, unit: str) -> float:
     """value_unit = value_base * display_factor(domain, unit)."""
     u = normalise(unit)
@@ -232,9 +220,7 @@ def unit_for(units: Optional[dict], domain: str) -> str:
     return DOMAINS[domain]["default"]
 
 
-# ---------------------------------------------------------------------------
 # 4. Formatting
-# ---------------------------------------------------------------------------
 def fmt(value, decimals: Optional[int] = None) -> str:
     """Human friendly number formatting that survives unit changes."""
     if value is None:
@@ -266,9 +252,7 @@ def fmt_unit(value, unit: str, decimals: Optional[int] = None) -> str:
     return f"{fmt(value, decimals)} {normalise(unit)}".strip()
 
 
-# ---------------------------------------------------------------------------
 # 5. Formula documentation
-# ---------------------------------------------------------------------------
 def _g(x: float) -> str:
     return f"{x:g}"
 
@@ -299,9 +283,7 @@ def all_formulas(units: Optional[dict] = None) -> Dict[str, str]:
     return out
 
 
-# ---------------------------------------------------------------------------
 # 6. Database metadata bridge
-# ---------------------------------------------------------------------------
 _Q_UNIT_METADATA = """
 SELECT domain, table_name, column_name, base_unit, display_unit,
        conversion_factor, is_default

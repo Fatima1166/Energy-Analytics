@@ -1,30 +1,4 @@
-"""
-dashboards/q7_forecast_cost/page.py
-
-Question 7 asks: what does electricity bought from power producers cost, and what
-will it cost?
-
-This page keeps only what that answer needs:
-
-  Sidebar -- which build-out cases to price, and how far ahead to look
-  Cards   -- the bill for the years already reported, the bill the model points
-            to, and what one unit of electricity costs in each
-  Visuals -- what each source was paid, where the money goes, the forecast
-            bill, the price of one unit, and how fuel prices and the model's
-            own error change the answer
-
-Four things were taken off the page.  The cost avoided by renewables is
-Question 8's answer, not this one.  The tariff heat-map only repeated the price
-assumption that was fed to the model.  The hold-out table showed the same numbers
-as the bars in Visual 5.  And the fuel-escalation, sensitivity-band, calibration
-and GDP sliders were model settings rather than part of the question, so the page
-now uses the model's own stated values (3% fuel escalation a year, tested at 1%
-and 5%).
-
-Nothing here is measured past the last reported year: the line splits at 2024,
-and everything to the right of it is a modelled outlook.  Every number comes from
-core/cost_forecast.py; this file only draws.
-"""
+"""Question 7 asks: what does electricity bought from power producers cost, and what."""
 
 from __future__ import annotations
 
@@ -43,6 +17,7 @@ from core.icons import icon
 from core.queries import Q_ECONOMIC, Q_RENEWABLE_ENERGY
 from core.unit_slicer import get_units
 from core.units import display_factor, fmt
+from core.reporting import record_chart, record_filters, record_kpi, record_table, scale_frame
 from core.year_filter import get_year_filter, filter_predicted_df
 
 from .charts import (
@@ -68,9 +43,6 @@ _FILTERS_KEY = "q7_filters"
 _CHART_CONFIG = {"displayModeBar": False}
 
 # The shared card sheet in core/styles.py pins every .kpi-balance card to a fixed
-# 225px and pushes its detail rows to the bottom, which leaves a dead band across
-# the middle of a short card.  These page-scoped selectors carry the same
-# !important but match more precisely, so they win -- and only for this page.
 _CARD_CSS = """
 <style>
   .kpi-balance.q7-kpi {
@@ -85,7 +57,7 @@ _CARD_CSS = """
 """
 
 
-# --- Sidebar controls ---
+# Sidebar controls
 
 def sidebar() -> None:
     """Called by app.py before the global unit slicer."""
@@ -116,7 +88,7 @@ def sidebar() -> None:
     st.sidebar.divider()
 
 
-# --- KPI Card UI ---
+# KPI Card UI
 
 def _kpi_card(code: str, title: str, value: str, unit: str, rows: list,
               accent: str = AMBER, icon_name: str = "cost",
@@ -159,7 +131,7 @@ def _kpi_card(code: str, title: str, value: str, unit: str, rows: list,
 """
 
 
-# --- Small readers ---
+# Small readers
 
 def _row_at_year(df, year: int, case: str | None = None):
     """The forecast row for one case in one year, or the last year it has."""
@@ -172,7 +144,7 @@ def _row_at_year(df, year: int, case: str | None = None):
     return sub.iloc[[-1]] if hit.empty else hit
 
 
-# --- Main dashboard render ---
+# Main dashboard render
 
 def render() -> None:
     """Renders the Forecasted Producer Cost dashboard (Question 7)."""
@@ -199,8 +171,7 @@ def render() -> None:
     unit_cost = units.get("cost", "USD bn")
     factor_cost = display_factor("cost", unit_cost)
 
-    # ---- Numbers behind the cards ----
-    # The engine already keeps the reported years it could price, from 2000 on.
+    # Numbers behind the cards The engine already keeps the reported years it could
     last = hist.iloc[-1]
     first_year = int(hist["calendar_year"].iloc[0])
     paid_year = int(last["calendar_year"])
@@ -221,8 +192,7 @@ def render() -> None:
     growth = ((next_bill / paid_bill) ** (1.0 / years_ahead) - 1.0) * 100.0 \
         if paid_bill > 0 else float("nan")
 
-    # ---- Three cards across four slots ----
-    # The fourth slot stays blank so each card keeps the width of a four-up row.
+    # Three cards across four slots The fourth slot stays blank so each card keeps
     cards = [
         _kpi_card(
             code="K1",
@@ -278,20 +248,17 @@ def render() -> None:
 
     st.markdown("<div style='height:16px;'></div>", unsafe_allow_html=True)
 
-    # ══════════════════════════════════════════════════════════════════════
     # Visual 1 -- what each source was paid, and what a unit cost
-    # ══════════════════════════════════════════════════════════════════════
     st.markdown(
         section_title("Visual 1 – What producers were paid", "cost",
                       badge=f"{first_year}–{paid_year}"),
         unsafe_allow_html=True)
     st.caption("Yearly bill stacked by the source it bought from. Right: the price of one unit and the fuel part.")
-    st.plotly_chart(visual1_cost_so_far(hist, unit_cost, factor_cost),
-                    use_container_width=True, config=_CHART_CONFIG)
+    fig1 = visual1_cost_so_far(hist, unit_cost, factor_cost)
+    record_chart("Historical Producer Cost & Unit Price", fig1, f"Annual bill by source ({unit_cost}) and average price (US$/MWh)")
+    st.plotly_chart(fig1, use_container_width=True, config=_CHART_CONFIG)
 
-    # ══════════════════════════════════════════════════════════════════════
     # Visual 2 -- where the change comes from (full width)
-    # ══════════════════════════════════════════════════════════════════════
     steps = []
     for tech in TECHS_SHOWN:
         col = f"cost_{tech.lower().replace(' ', '')}_usd"
@@ -309,13 +276,12 @@ def render() -> None:
                       badge=f"{active_word}"),
         unsafe_allow_html=True)
     st.caption(f"One step per source, {paid_year} to {horizon}. Red adds to the bill, green takes away, biggest first.")
-    st.plotly_chart(visual3_where_money_goes(bridge_labels, bridge_measures,
-                                             bridge_values, unit_cost),
-                    use_container_width=True, config=_CHART_CONFIG)
+    fig2 = visual3_where_money_goes(bridge_labels, bridge_measures,
+                                    bridge_values, unit_cost)
+    record_chart(f"Cost Bridge ({paid_year} to {horizon})", fig2, f"Technology contribution to bill change ({unit_cost})")
+    st.plotly_chart(fig2, use_container_width=True, config=_CHART_CONFIG)
 
-    # ══════════════════════════════════════════════════════════════════════
     # Visuals 3 + 4 -- the price per unit, and the forecast bill
-    # ══════════════════════════════════════════════════════════════════════
     price_col, bill_col = st.columns([1, 1.12])
 
     with price_col:
@@ -324,8 +290,9 @@ def render() -> None:
                           badge=f"up to {horizon}"),
             unsafe_allow_html=True)
         st.caption("The same bill per unit, so demand growth drops out. A falling line means a cheaper mix.")
-        st.plotly_chart(visual4_unit_price(hist, fc, cases, CASE_WORDS),
-                        use_container_width=True, config=_CHART_CONFIG)
+        fig3 = visual4_unit_price(hist, fc, cases, CASE_WORDS)
+        record_chart("Unit Cost per MWh Trajectory", fig3, "Weighted producer tariff (US$/MWh)")
+        st.plotly_chart(fig3, use_container_width=True, config=_CHART_CONFIG)
 
     with bill_col:
         st.markdown(
@@ -333,13 +300,12 @@ def render() -> None:
                           badge=f"up to {horizon}"),
             unsafe_allow_html=True)
         st.caption("Pale line: reported years. Dashed lines: the cases ahead, all buying the same electricity from different mixes.")
-        st.plotly_chart(visual2_forecast_bill(hist, fc, cases, CASE_WORDS,
-                                              unit_cost, factor_cost),
-                        use_container_width=True, config=_CHART_CONFIG)
+        fig4 = visual2_forecast_bill(hist, fc, cases, CASE_WORDS,
+                                     unit_cost, factor_cost)
+        record_chart("Forecasted Total Power Purchase Bill", fig4, f"Historical and projected producer bill ({unit_cost})")
+        st.plotly_chart(fig4, use_container_width=True, config=_CHART_CONFIG)
 
-    # ══════════════════════════════════════════════════════════════════════
     # Visual 5 -- the fuel-price band, and how far the model misses
-    # ══════════════════════════════════════════════════════════════════════
     rate_lo = DEFAULT_FUEL_INFL - DEFAULT_SPREAD_PP
     rate_hi = DEFAULT_FUEL_INFL + DEFAULT_SPREAD_PP
     fuel_labels = [f"Fuel up {rate_lo:.0f}% a year",
@@ -350,11 +316,12 @@ def render() -> None:
                       badge=f"fuel {rate_lo:.0f}%–{rate_hi:.0f}% a year"),
         unsafe_allow_html=True)
     st.caption(f"Left: the bill with fuel up {rate_lo:.0f}% and up {rate_hi:.0f}% a year instead of {DEFAULT_FUEL_INFL:.0f}%. Right: how wrong each model was on years it never saw.")
-    st.plotly_chart(visual5_fuel_and_trust(data["sensitivity"], data["backtest"],
-                                           fuel_labels, unit_cost, factor_cost),
-                    use_container_width=True, config=_CHART_CONFIG)
+    fig5 = visual5_fuel_and_trust(data["sensitivity"], data["backtest"],
+                                  fuel_labels, unit_cost, factor_cost)
+    record_chart("Fuel Escalation Sensitivity & Backtest", fig5, f"Fuel inflation sensitivity ({unit_cost}) and model error")
+    st.plotly_chart(fig5, use_container_width=True, config=_CHART_CONFIG)
 
-    # ---- Bottom line ----
+    # Bottom line
     line1 = (f"The power bill grows from {fmt(paid_bill * factor_cost, 2)} "
              f"{unit_cost} in {paid_year} to about "
              f"{fmt(next_bill * factor_cost, 2)} {unit_cost} by {horizon} in "
@@ -365,3 +332,35 @@ def render() -> None:
     else:
         line2 = "No source pushes that bill up — every step takes money off it."
     st.markdown(conclusion_card([line1, line2]), unsafe_allow_html=True)
+
+    # Record filters, KPIs, and unit-converted export datasets
+    record_filters({"Cases": ", ".join(CASE_WORDS.get(c, c) for c in cases), "Active Case": active_word, "Horizon": str(horizon)})
+    record_kpi(f"Power Purchase Bill ({paid_year})", fmt(paid_bill * factor_cost, 2), unit_cost, f"Avg {paid_price:,.1f} US$/MWh | Fuel {paid_fuel:.0f}%")
+    record_kpi(f"Forecast Bill ({horizon})", fmt(next_bill * factor_cost, 2), unit_cost, f"{active_word} ({growth:+.1f}%/yr)")
+    record_kpi(f"Unit Price ({horizon})", f"{next_price:,.1f}", "US$/MWh", f"vs {paid_price:,.1f} in {paid_year} | RE {next_re:.0f}%")
+
+    record_table(
+        "Historical Producer Cost",
+        scale_frame(hist, {
+            "cost_total_usd": (f"Total Cost ({unit_cost})", factor_cost),
+            "cost_hydro_usd": (f"Hydro ({unit_cost})", factor_cost),
+            "cost_solar_usd": (f"Solar ({unit_cost})", factor_cost),
+            "cost_wind_usd": (f"Wind ({unit_cost})", factor_cost),
+            "cost_nuclear_usd": (f"Nuclear ({unit_cost})", factor_cost),
+            "cost_coal_usd": (f"Coal ({unit_cost})", factor_cost),
+            "cost_gas_usd": (f"Gas ({unit_cost})", factor_cost),
+            "avg_usd_per_mwh": ("Avg Price (US$/MWh)", 1.0),
+            "fuel_cost_share_pct": ("Fuel Share (%)", 1.0),
+        }, {"calendar_year": "Year"}),
+        unit_note=unit_cost,
+    )
+    record_table(
+        "Forecasted Cost Scenarios",
+        scale_frame(fc[fc["calendar_year"] <= horizon], {
+            "cost_total_usd": (f"Total Cost ({unit_cost})", factor_cost),
+            "avg_usd_per_mwh": ("Avg Price (US$/MWh)", 1.0),
+            "re_share_pct": ("RE Share (%)", 1.0),
+            "fuel_cost_share_pct": ("Fuel Share (%)", 1.0),
+        }, {"calendar_year": "Year", "scenario": "Scenario"}),
+        unit_note=unit_cost,
+    )

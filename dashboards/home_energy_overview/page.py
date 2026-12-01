@@ -1,14 +1,4 @@
-"""
-dashboards/home_energy_overview/page.py -- Executive Landing Command Center
-for the Pakistan National Energy Analytics Platform.
-
-Vibrant, colorful, and institutional design:
-1. Executive Sidebar: Data coverage, live unit slicers.
-2. Headline KPI Strip: Equal-height cards on the shared header skin, with animated accent edges.
-3. Strategic Visualizations: Energy balance, fuel mix, emissions, and generation.
-4. Question Hub: The 10 dashboards shown side by side in one row per topic.
-5. Key Takeaways: Short policy summary cards.
-"""
+"""Executive Landing Command Center for the Pakistan National Energy Analytics Platform."""
 
 from __future__ import annotations
 
@@ -30,11 +20,14 @@ from core.queries import (
     Q_ECONOMIC,
     Q_ELEC_GEN,
     Q_ENERGY_OVERVIEW,
+    Q_NATURAL_GAS,
     Q_PRIMARY_SUPPLY,
     Q_RENEWABLE_ENERGY,
 )
+from core.policy_alerts import evaluate_policy_alerts
 from core.unit_slicer import get_units, render_sidebar_unit_slicer
 from core.units import display_factor
+from core.reporting import record_chart, record_filters, record_insights, record_kpi, record_table, scale_frame
 from core.year_filter import filter_historical_df, get_year_filter, is_filter_active
 from dashboards.registry import DASHBOARDS
 
@@ -47,9 +40,7 @@ from .charts import (
 
 _CHART_CONFIG = {"displayModeBar": False}
 
-# ══════════════════════════════════════════════════════════════════════════════
 # QUESTION METADATA ARCHITECTURE & COLOR PALETTE
-# ══════════════════════════════════════════════════════════════════════════════
 QUESTION_METADATA = {
     "q1": {
         "pillar": "Supply & Demand",
@@ -244,9 +235,7 @@ PILLARS = [
     },
 ]
 
-# ══════════════════════════════════════════════════════════════════════════════
 # VIBRANT & BALANCED CSS ARCHITECTURE
-# ══════════════════════════════════════════════════════════════════════════════
 _HOME_CSS = """
 <style>
 /* ---------------- Equal Column Stretch ---------------- */
@@ -550,17 +539,6 @@ _HOME_CSS = """
     white-space: nowrap;
 }
 
-/* ---------------- Colorful Action Buttons ---------------- */
-div.stButton > button {
-    border-radius: 8px !important;
-    padding: 8px 14px !important;
-    font-family: 'Plus Jakarta Sans', sans-serif !important;
-    font-size: 12.5px !important;
-    font-weight: 700 !important;
-    margin-bottom: 16px !important;
-    transition: all 0.25s ease !important;
-}
-
 /* ---------------- Sidebar Styling ---------------- */
 .sidebar-brand-card {
     background: linear-gradient(145deg, rgba(0, 166, 251, 0.12) 0%, rgba(16, 185, 129, 0.12) 50%, #0E131C 100%);
@@ -719,6 +697,155 @@ div.stButton > button {
     border-top: 3px solid #A78BFA;
 }
 .tcard-purple .lead-tag { color: #C4B5FD; }
+
+/* ---------------- Admin Policy Alert Strip & Watchlist ---------------- */
+.alert-strip-shell {
+    margin: 14px 0 4px;
+    background: linear-gradient(145deg, rgba(20, 26, 38, 0.96), rgba(11, 15, 23, 0.98));
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    padding: 11px 14px 13px;
+}
+.alert-strip-shell.has-red {
+    border-color: rgba(239, 68, 68, 0.35);
+    box-shadow: 0 4px 20px rgba(239, 68, 68, 0.08);
+}
+.alert-strip-shell.has-amber {
+    border-color: rgba(245, 158, 11, 0.35);
+}
+.alert-strip-shell.all-clear {
+    border-color: rgba(16, 185, 129, 0.35);
+}
+.alert-strip-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+.alert-head-left {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+.alert-pulse {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+.alert-strip-title {
+    color: #F8FAFC;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+}
+.alert-counts {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.alert-pill {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+.alert-pill-red   { background: rgba(239, 68, 68, 0.16);  color: #FCA5A5; border: 1px solid rgba(239, 68, 68, 0.35); }
+.alert-pill-amber { background: rgba(245, 158, 11, 0.16); color: #FCD34D; border: 1px solid rgba(245, 158, 11, 0.35); }
+.alert-pill-green { background: rgba(16, 185, 129, 0.16); color: #6EE7B7; border: 1px solid rgba(16, 185, 129, 0.35); }
+.alert-head-meta {
+    color: #94A3B8;
+    font-size: 10.5px;
+    font-weight: 500;
+}
+.alert-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+}
+a.alert-card-link {
+    text-decoration: none !important;
+    color: inherit !important;
+    display: block;
+}
+.alert-card {
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 8px;
+    padding: 10px 12px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    transition: transform 0.18s ease, border-color 0.18s ease;
+}
+.alert-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(255, 255, 255, 0.22);
+}
+.alert-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 5px;
+}
+.alert-card-name {
+    color: #E2E8F0;
+    font-size: 11.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.alert-card-yr {
+    color: #94A3B8;
+    font-size: 10px;
+    font-family: 'JetBrains Mono', monospace;
+    flex-shrink: 0;
+}
+.alert-card-nums {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    margin-bottom: 5px;
+}
+.alert-card-val {
+    font-size: 18px;
+    font-weight: 800;
+    font-family: 'JetBrains Mono', monospace;
+    line-height: 1.1;
+}
+.alert-card-target {
+    color: #94A3B8;
+    font-size: 10.5px;
+    font-weight: 600;
+}
+.alert-card-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+}
+.alert-sev-tag {
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 1.5px 7px;
+    border-radius: 4px;
+    white-space: nowrap;
+}
+.alert-inspect {
+    font-size: 10px;
+    color: #7DD3FC;
+    font-weight: 600;
+    white-space: nowrap;
+}
 </style>
 """
 
@@ -748,8 +875,7 @@ def _delta_calc(now, then) -> tuple[str, str]:
 
 
 def _year_chip(year) -> str:
-    """The year a figure really came from.  Every card wears the year of its own
-    reading, so a label never claims a year the value is not from (Rule 4)."""
+    """The year a figure really came from. Every card wears the year of its own."""
     try:
         y = int(year)
     except (TypeError, ValueError):
@@ -797,13 +923,14 @@ def render() -> None:
     """Renders the executive landing dashboard with vibrant color themes."""
     st.markdown(_HOME_CSS, unsafe_allow_html=True)
 
-    # ---------------- 1. Data Ingestion ----------------
+    # 1. Data Ingestion
     ov = filter_historical_df(run_query(Q_ENERGY_OVERVIEW))
     ge = filter_historical_df(run_query(Q_ELEC_GEN))
     re = filter_historical_df(run_query(Q_RENEWABLE_ENERGY))
     ps = filter_historical_df(run_query(Q_PRIMARY_SUPPLY))
     ec = filter_historical_df(run_query(Q_ECONOMIC))
     co2 = filter_historical_df(run_query(Q_CO2))
+    gas = filter_historical_df(run_query(Q_NATURAL_GAS))
 
     hist_sd = supply_demand_history(ov)
     hist_co2 = co2_history(ec, co2)
@@ -821,9 +948,7 @@ def render() -> None:
     u_co2 = units.get("emission", "t")
     f_co2 = display_factor("emission", u_co2)
 
-    # ---------------- 2. Colorful Strictly Balanced Headline KPI Cards -------
-    # (the page header is the shared top-header card rendered by app.py)
-    # ----------------------------------------------------------------------
+    # 2. Colorful Strictly Balanced Headline KPI Cards (the page header is the shared
     st.markdown("""
     <div class="exec-sect-line sect-first">
         <div class="sect-title-left">
@@ -928,9 +1053,7 @@ def render() -> None:
         val_str = _fmt(co2_now * f_co2 if co2_now else None)
         co2_yr = snap.get("co2_year")
         gen_val = snap.get("generation_gwh")
-        # A carbon-intensity figure only means something when emissions and the
-        # power that caused them are from the same year; otherwise the card says
-        # so rather than dividing two different years' numbers.
+        # A carbon-intensity figure only means something when emissions and the power that caused them are from the same year
         if (co2_now is not None and gen_val and np.isfinite(co2_now)
                 and np.isfinite(gen_val) and gen_val > 0
                 and co2_yr == snap.get("gen_year")):
@@ -952,7 +1075,61 @@ def render() -> None:
         </div>
         """, unsafe_allow_html=True)
 
-    # ---------------- 4. Signature Empirical Visualizations ----------------
+    # 3. Admin Policy Alert Strip & Threshold Watchlist
+    watchlist = evaluate_policy_alerts(
+        overview_df=ov,
+        primary_df=ps,
+        re_df=re,
+        gas_df=gas,
+        gen_df=ge,
+    )
+    all_alerts = watchlist.get("alerts", [])
+    red_n = watchlist.get("red_count", 0)
+    amber_n = watchlist.get("amber_count", 0)
+    green_n = watchlist.get("green_count", 0)
+
+    if all_alerts:
+        shell_cls = "has-red" if red_n else ("has-amber" if amber_n else "all-clear")
+        pulse_col = "#EF4444" if red_n else ("#F59E0B" if amber_n else "#10B981")
+        shown_alerts = (watchlist.get("breached") or all_alerts)[:4]
+        cards_html = []
+        for al in shown_alerts:
+            cards_html.append(
+                f'<a href="?nav={al["nav_key"]}" target="_self" class="alert-card-link">'
+                f'<div class="alert-card" style="border-left:3px solid {al["color"]};">'
+                f'<div class="alert-card-top">'
+                f'<span class="alert-card-name">{al["title"]}</span>'
+                f'<span class="alert-card-yr">{al["year"]}</span>'
+                f'</div>'
+                f'<div class="alert-card-nums">'
+                f'<span class="alert-card-val" style="color:{al["color"]};">{al["actual"]:.1f}%</span>'
+                f'<span class="alert-card-target">Target {al["target"]:.1f}%</span>'
+                f'</div>'
+                f'<div class="alert-card-foot">'
+                f'<span class="alert-sev-tag" style="background:{al["bg"]};color:{al["color"]};">{al["severity"]}</span>'
+                f'<span class="alert-inspect">&#x2192;</span>'
+                f'</div>'
+                f'</div></a>'
+            )
+
+        strip_html = (
+            f'<div class="alert-strip-shell {shell_cls}">'
+            '<div class="alert-strip-head">'
+            '<div class="alert-head-left">'
+            f'<span class="alert-pulse" style="background:{pulse_col};box-shadow:0 0 8px {pulse_col};"></span>'
+            '<span class="alert-strip-title">Policy Alerts</span>'
+            '<div class="alert-counts">'
+            f'<span class="alert-pill alert-pill-red">{red_n} Critical</span>'
+            f'<span class="alert-pill alert-pill-amber">{amber_n} Watch</span>'
+            f'<span class="alert-pill alert-pill-green">{green_n} On Track</span>'
+            '</div></div>'
+            '</div>'
+            f'<div class="alert-grid">{"".join(cards_html)}</div>'
+            '</div>'
+        )
+        st.markdown(strip_html, unsafe_allow_html=True)
+
+    # 4. Signature Empirical Visualizations
     st.markdown("""
     <div class="exec-sect-line">
         <div class="sect-title-left">
@@ -976,8 +1153,10 @@ def render() -> None:
     with t1:
         c_left, c_right = st.columns([2.3, 1])
         with c_left:
+            fig_sd = visual1_supply_demand(hist_sd, u_energy, f_energy)
+            record_chart("Supply vs Use (25-Year Trend)", fig_sd, f"Total primary supply vs final consumption ({u_energy})")
             st.plotly_chart(
-                visual1_supply_demand(hist_sd, u_energy, f_energy),
+                fig_sd,
                 use_container_width=True,
                 config=_CHART_CONFIG
             )
@@ -1002,8 +1181,10 @@ def render() -> None:
     with t2:
         c_left2, c_right2 = st.columns([1.5, 1.5])
         with c_left2:
+            fig_mix = visual2_fuel_donut(mix)
+            record_chart("Primary Energy Fuel Mix", fig_mix, "Share of latest primary energy supply by source")
             st.plotly_chart(
-                visual2_fuel_donut(mix),
+                fig_mix,
                 use_container_width=True,
                 config=_CHART_CONFIG
             )
@@ -1041,20 +1222,88 @@ def render() -> None:
             """, unsafe_allow_html=True)
 
     with t3:
+        fig_co2 = visual3_co2_bars(hist_co2, u_co2, f_co2)
+        record_chart("Annual CO2 Emissions Trajectory", fig_co2, f"Territorial CO2 emissions ({u_co2})")
         st.plotly_chart(
-            visual3_co2_bars(hist_co2, u_co2, f_co2),
+            fig_co2,
             use_container_width=True,
             config=_CHART_CONFIG
         )
 
     with t4:
+        fig_gen = visual4_generation_trajectory(hist_gen, u_elec, f_elec)
+        record_chart("Electricity Generation Trajectory", fig_gen, f"Annual grid power generation ({u_elec})")
         st.plotly_chart(
-            visual4_generation_trajectory(hist_gen, u_elec, f_elec),
+            fig_gen,
             use_container_width=True,
             config=_CHART_CONFIG
         )
 
-    # ---------------- 5. The 10-Question Architecture Hub (Colorful & Strictly Balanced) ----------------
+    # Record KPIs, filtered unit-converted datasets, and executive insights
+    record_filters({"Scope": "National Historical Overview"})
+    record_kpi(f"Primary Supply ({_year_chip(snap.get('supply_year'))})", _fmt(sup_now * f_energy if sup_now else None), u_energy, _delta_calc(sup_now, sup_then)[0])
+    record_kpi(f"Final Consumption ({_year_chip(snap.get('demand_year'))})", _fmt(dem_now * f_energy if dem_now else None), u_energy, _delta_calc(dem_now, dem_then)[0])
+    record_kpi(f"Power Generation ({_year_chip(snap.get('gen_year'))})", _fmt(gen_now * f_elec if gen_now else None), u_elec, clean_txt)
+    record_kpi(f"Annual Emissions ({_year_chip(co2_yr)})", _fmt(co2_now * f_co2 if co2_now else None), u_co2, int_txt)
+    record_table(
+        "Supply vs Demand",
+        scale_frame(hist_sd, {
+            "total_primary_supply_toe": (f"Primary Supply ({u_energy})", f_energy),
+            "total_final_consumption_toe": (f"Final Consumption ({u_energy})", f_energy),
+            "gap_toe": (f"Transformation & Losses Gap ({u_energy})", f_energy),
+        }, {"calendar_year": "Year"}),
+        unit_note=u_energy,
+    )
+    record_table(
+        "Latest Fuel Mix",
+        scale_frame(mix, {
+            "supply_toe": (f"Supply ({u_energy})", f_energy),
+            "share_pct": ("Share (%)", 1.0),
+        }, {"calendar_year": "Year", "source_name": "Fuel Source"}),
+        unit_note=u_energy,
+    )
+    record_table(
+        "CO2 Emissions History",
+        scale_frame(hist_co2, {
+            "co2_emissions_tonnes": (f"CO2 Emissions ({u_co2})", f_co2),
+        }, {"calendar_year": "Year"}),
+        unit_note=u_co2,
+    )
+    record_table(
+        "Power Generation",
+        scale_frame(hist_gen, {
+            "generation_gwh": (f"Generation ({u_elec})", f_elec),
+        }, {"calendar_year": "Year"}),
+        unit_note=u_elec,
+    )
+    if all_alerts:
+        alerts_df = pd.DataFrame([
+            {
+                "Metric": a["title"],
+                "Year": a["year"],
+                "Actual (%)": a["actual"],
+                "Benchmark (%)": a["target"],
+                "Gap (pp)": a["gap"],
+                "Status": a["severity"],
+                "Zone": a["zone"].upper(),
+                "Source": a["source"],
+            }
+            for a in all_alerts
+        ])
+        record_table("Policy Threshold Watchlist", alerts_df, unit_note="% / pp vs benchmark")
+
+    alert_insights = [
+        f"ALERT [{a['zone'].upper()} - {a['severity']}]: {a['title']} ({a['year']}) is {a['summary']}."
+        for a in all_alerts if a["zone"] in ("red", "amber")
+    ]
+    record_insights(alert_insights + [
+        "Gas and oil account for roughly 68% of primary energy supply; shifting toward domestic renewables reduces foreign-exchange drain.",
+        "Solar and wind remain a small share of primary supply; scaling toward the 30% clean target lowers LNG import dependency.",
+        "Transformation and T&D losses absorb ~34% of primary energy before end-use, making grid upgrades a high-leverage priority.",
+        "Least-cost merit-order plant dispatch lowers generation costs and consumer tariff pressure.",
+    ])
+
+    # 5. The 10-Question Architecture Hub (Colorful & Strictly Balanced)
     st.markdown("""
     <div class="exec-sect-line">
         <div class="sect-title-left">
@@ -1122,7 +1371,7 @@ def render() -> None:
             """, unsafe_allow_html=True)
 
 
-    # ---------------- 6. System Lineage & Strategic Policy Briefings ----------------
+    # 6. System Lineage & Strategic Policy Briefings
     st.markdown("""
     <div class="exec-sect-line">
         <div class="sect-title-left">

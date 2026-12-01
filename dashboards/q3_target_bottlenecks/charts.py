@@ -1,19 +1,4 @@
-"""
-charts.py -- Q3 Target Bottlenecks Dashboard visuals.
-
-All four visuals support the full 2002 -> 2035 horizon and mark the boundary
-between reported history and modelled values, so a projected point can never be
-mistaken for a measured one.
-
-V1  Loss waterfall       -- where primary supply leaks, for one year
-V2  Import dependence    -- import share build-up with imported volume
-V3  Gas balance          -- production vs consumption, self-sufficiency
-V4  Bottleneck gaps      -- all four KPI gaps on one comparable axis
-
-Each target's own benchmark, gap and rank already sit on its KPI card, and V4
-carries the "are we getting closer" answer for all four -- so no chart here
-redraws one metric against its target line.
-"""
+"""Q3 Target Bottlenecks Dashboard visuals."""
 
 from __future__ import annotations
 
@@ -24,7 +9,7 @@ from plotly.subplots import make_subplots
 from core.bottleneck_metrics import (ACTUAL, ESTIMATED, PROJECTED, MISSING,
                                       PROVENANCE_COLORS)
 
-# ═══════════════════════════ shared dark theme ═══════════════════════════════
+# shared dark theme
 
 _AXIS = "#2A2F3A"
 _TICK = "#8B95A7"
@@ -83,14 +68,7 @@ def _split_marker(fig, boundary_year):
 
 def _segment_traces(fig, x, y, types, base_name, color, width=2.5,
                     mode="lines", row=None, col=None, secondary_y=False):
-    """
-    Draw one series split into Actual / Estimated / Projected segments so the
-    line styling itself communicates provenance.
-
-    Power BI style blank -- rows whose ``types`` is ``MISSING``/``None`` **or**
-    whose ``y`` is NaN are left as line breaks (``connectgaps=False``) so the
-    gap year is visibly empty on the chart, never silently bridged.
-    """
+    """Draw one series split into Actual / Estimated / Projected segments so the."""
     y_num = pd.to_numeric(pd.Series(list(y)), errors="coerce")
     df = pd.DataFrame({
         "x": list(x),
@@ -105,8 +83,7 @@ def _segment_traces(fig, x, y, types, base_name, color, width=2.5,
         if (df["t"] == PROJECTED).any():
             df["t"] = df["t"].apply(lambda t: t if t is not None else PROJECTED)
 
-    # Break at tag changes AND at missing-y so a gap year visibly stops the
-    # line rather than being bridged.
+    # Break at tag changes AND at missing-y so a gap year visibly stops the line rather
     def _key(i):
         return (df["t"].iloc[i], not pd.isna(df["y"].iloc[i]))
     boundaries = [i for i in range(1, len(df)) if _key(i) != _key(i - 1)]
@@ -128,9 +105,7 @@ def _segment_traces(fig, x, y, types, base_name, color, width=2.5,
         marker = (dict(size=5, color=seg_color, line=dict(width=1, color="#1A1D24"))
                   if "markers" in mode else None)
 
-        # Overlap the previous segment by one point only when that point is
-        # present (so tags connect visually across a tag change but NOT
-        # across a Power BI gap).
+        # Overlap the previous segment by one point only when that point is present (so
         prev_present = (seg_i > 0 and a > 0 and not pd.isna(df["y"].iloc[a - 1]))
         if prev_present:
             seg = pd.concat([df.iloc[a - 1:a], seg], ignore_index=True)
@@ -166,17 +141,10 @@ def _legend_proxy(fig, name, color, mode="lines+markers", dash=None, width=2.5,
     return fig
 
 
-# ══════════════════════ V1: Energy loss waterfall ═══════════════════════════
+# V1: Energy loss waterfall
 
 def visual1_loss_waterfall(series: pd.DataFrame, year: int, unit: str = "TOE"):
-    """
-    V1 -- how primary supply splits into transformation losses, T&D losses and
-    final consumption, for one year.
-
-    For modelled years the split is derived: transformation losses keep their
-    last reported share of total losses, T&D keeps its own share, and final
-    consumption closes the balance.  The title states which it is.
-    """
+    """how primary supply splits into transformation losses, T&D losses and."""
     if series is None or series.empty:
         return _empty_fig("No energy balance data")
 
@@ -192,8 +160,7 @@ def visual1_loss_waterfall(series: pd.DataFrame, year: int, unit: str = "TOE"):
     losses_v = r.get("losses_toe")
     td_v = r.get("td_losses_toe")
 
-    # Power BI style blank -- if the selected year has no losses or supply
-    # row, show the empty figure instead of a misleading waterfall of zeros.
+    # Power BI style blank -- if the selected year has no losses or supply row, show
     if supply_v is None or pd.isna(supply_v) or float(supply_v) <= 0:
         return _empty_fig(f"No supply data for {yr}")
     if losses_v is None or pd.isna(losses_v):
@@ -259,17 +226,11 @@ def visual1_loss_waterfall(series: pd.DataFrame, year: int, unit: str = "TOE"):
     return fig
 
 
-# ═════════════ V2: Import dependence ════════════════════════════════════════
+# V2: Import dependence
 
 def visual2_import_dependence(series: pd.DataFrame, year_range: tuple,
                               unit_energy: str = "TOE"):
-    """
-    V2 -- import dependence over time, with imported volume as context bars.
-    Reported years are solid and the post-HISTORY_END horizon is dashed
-    (Projected).  Years whose source table has no import row are rendered
-    as blank: no bar, line break (Power BI style).  The benchmark comparison
-    lives on the KPI card and in V4, so this chart only shows the build-up.
-    """
+    """import dependence over time, with imported volume as context bars."""
     if series is None or series.empty:
         return _empty_fig("No primary supply data")
 
@@ -287,8 +248,7 @@ def visual2_import_dependence(series: pd.DataFrame, year_range: tuple,
 
     fig = make_subplots(specs=[[{"secondary_y": True}]])
 
-    # Missing import_toe is left as NaN -- Plotly renders no bar for that
-    # year, which is the Power BI blank behaviour the user wants.
+    # Missing import_toe is left as NaN -- Plotly renders no bar for that year
     fig.add_trace(go.Bar(
         x=x, y=pd.to_numeric(df["import_toe"], errors="coerce"),
         name=f"Imported energy ({unit_energy})",
@@ -317,16 +277,11 @@ def visual2_import_dependence(series: pd.DataFrame, year_range: tuple,
     return fig
 
 
-# ══════════════════════ V3: Gas balance ═════════════════════════════════════
+# V3: Gas balance
 
 def visual3_gas_balance(series: pd.DataFrame, year_range: tuple,
                         target: float, unit_gas: str = "BCF"):
-    """
-    V3 -- domestic production vs consumption with the self-sufficiency ratio on
-    the secondary axis, extended to the horizon so gas depletion is visible.
-    Years with no source row are shown blank (no bar, line break) rather than
-    bridged -- Power BI style missing-year handling.
-    """
+    """domestic production vs consumption with the self-sufficiency ratio on."""
     if series is None or series.empty:
         return _empty_fig("No natural gas data")
 
@@ -344,8 +299,7 @@ def visual3_gas_balance(series: pd.DataFrame, year_range: tuple,
     types = df["gas_self_suff_pct__type"]
     actual_x = x[(types == ACTUAL) & ratio.notna()]
     boundary = int(actual_x.max()) if not actual_x.empty else None
-    # Deficit only where BOTH prod and cons are reported -- NaN propagates so
-    # gap years produce no shaded area.
+    # Deficit only where BOTH prod and cons are reported -- NaN propagates so gap years
     deficit = (prod - cons).clip(upper=0)
 
     fig = make_subplots(specs=[[{"secondary_y": True}]])
@@ -402,14 +356,11 @@ def visual3_gas_balance(series: pd.DataFrame, year_range: tuple,
     return fig
 
 
-# ═══════════════ V4: Bottleneck gap paths (all metrics) ═════════════════════
+# V4: Bottleneck gap paths (all metrics)
 
 def visual4_gap_paths(timeline: pd.DataFrame, year_range: tuple,
                       labels: dict, colors: dict):
-    """
-    V4 -- every KPI gap on one axis.  Positive = benchmark met, negative =
-    missed, which makes the direction of each bottleneck directly comparable.
-    """
+    """every KPI gap on one axis. Positive = benchmark met, negative =."""
     if timeline is None or timeline.empty:
         return _empty_fig("No gap data")
 

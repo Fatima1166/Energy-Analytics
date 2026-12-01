@@ -1,12 +1,4 @@
-"""
-Sustainable Energy Strategy dashboard (Question 8).
-
-"What optimal strategy may be opted to make energy development sustainable?"
-
-Presentation only.  The pillar scores, the value-for-money ranking, the chosen
-package and the three projected paths are all computed in
-core/sustainability_engine.py -- this file reads them and draws them.
-"""
+"""Sustainable Energy Strategy dashboard (Question 8)."""
 
 from __future__ import annotations
 
@@ -42,6 +34,7 @@ from core.sustainability_engine import (
 )
 from core.unit_slicer import get_units
 from core.units import display_factor, fmt
+from core.reporting import record_chart, record_filters, record_kpi, record_table, scale_frame
 from core.year_filter import get_year_filter, filter_predicted_df
 
 from .charts import (
@@ -74,9 +67,7 @@ _CHART_CONFIG = {"displayModeBar": False}
 _MUTED = "#94A3B8"
 _TEXT = "#CBD5E1"
 
-# Cards are sized by their own content.  The shared skin pins a fixed height and
-# pushes the footer rows to the bottom, which leaves a dead band under the number
-# whenever a card has fewer rows than the tallest one in the row.
+# Cards are sized by their own content.
 _CARD_CSS = """
 <style>
   .kpi-balance.q8-kpi {
@@ -132,15 +123,10 @@ def _kpi_card(code: str, title: str, value: str, unit: str, rows: list,
 """
 
 
-# --- Sidebar controls ---
+# Sidebar controls
 
 def sidebar() -> None:
-    """Called by app.py before the global unit slicer.
-
-    Three knobs only: what the plan should favour, the yearly money, and how far
-    ahead to look.  Pillar weights come from the pick, and the caption spells the
-    four numbers out so nothing is hidden behind a label.
-    """
+    """Called by app.py before the global unit slicer."""
     st.sidebar.markdown('<div class="dsh-side-title">Sustainable Strategy</div>',
                         unsafe_allow_html=True)
 
@@ -164,7 +150,7 @@ def sidebar() -> None:
     st.sidebar.divider()
 
 
-# --- Small readers ---
+# Small readers
 
 def _ordered_pillars(pillars_now: dict) -> tuple:
     """(lowest, highest) as (label, score, key) triples, or (None, None)."""
@@ -237,7 +223,7 @@ def _build_gain(pathways: pd.DataFrame, verdict: dict, horizon: int) -> pd.DataF
     return pd.DataFrame(rows)
 
 
-# --- Main dashboard render ---
+# Main dashboard render
 
 def render() -> None:
     """Renders the Sustainable Strategy dashboard (Question 8)."""
@@ -282,16 +268,14 @@ def render() -> None:
     pillars_now = latest_pillar_scores(ind_w, base_year)
     seen = pillar_last_seen(ind_w, base_year)
     reported = sum(1 for p in PILLARS if seen.get(p) == base_year)
-    # The number a card prints must belong to the year the card names, so the
-    # label comes off the row the engine actually read, not off the slider.
+    # The number a card prints must belong to the year the card names, so the label
     base_row = snapshot_row(ind_w, base_year)
     score_year = int(base_row["calendar_year"]) if pd.notna(base_row.get("calendar_year")) else base_year
     low, high = _ordered_pillars(pillars_now)
     funded = package["chosen"]
     deferred = package["skipped"]
 
-    # ---- Three cards across four slots ----
-    # The fourth slot stays empty so each card keeps a four-up row's width.
+    # Three cards across four slots The fourth slot stays empty so each card keeps
     cards = [
         _kpi_card(
             code="K1",
@@ -349,9 +333,7 @@ def render() -> None:
 
     st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
 
-    # ══════════════════════════════════════════════════════════════════════
-    # Visual 1 -- where each pillar stands      Visual 2 -- what each option buys
-    # ══════════════════════════════════════════════════════════════════════
+    # Visual 1 -- where each pillar stands Visual 2 -- what each option buys
     c1, c2 = st.columns(2)
     with c1:
         st.markdown(section_title("Visual 1 – Where each pillar stands",
@@ -359,8 +341,9 @@ def render() -> None:
                     unsafe_allow_html=True)
         st.caption("Latest score per pillar against ten years earlier. The label "
                    "shows the year it came from and how many measures back it.")
-        st.plotly_chart(visual1_pillar_scorecard(_build_scorecard(ind_w, base_year)),
-                        use_container_width=True, config=_CHART_CONFIG)
+        fig1 = visual1_pillar_scorecard(_build_scorecard(ind_w, base_year))
+        record_chart("Sustainability Pillar Scorecard", fig1, f"Four-pillar score snapshot up to {base_year}")
+        st.plotly_chart(fig1, use_container_width=True, config=_CHART_CONFIG)
     with c2:
         st.markdown(section_title("Visual 2 – What each option buys per dollar",
                                   "insights",
@@ -368,13 +351,11 @@ def render() -> None:
                     unsafe_allow_html=True)
         st.caption("Best value on top. Green is paid for at this budget, grey is "
                    "put off until the budget grows.")
-        st.plotly_chart(visual2_value_ranking(
-            ranked, {c["id"] for c in funded}, unit_cost, factor_cost),
-            use_container_width=True, config=_CHART_CONFIG)
+        fig2 = visual2_value_ranking(ranked, {c["id"] for c in funded}, unit_cost, factor_cost)
+        record_chart("Strategy Value-for-Money Ranking", fig2, f"Funded vs deferred measures at {_money(budget, factor_cost)} {unit_cost}/yr")
+        st.plotly_chart(fig2, use_container_width=True, config=_CHART_CONFIG)
 
-    # ══════════════════════════════════════════════════════════════════════
-    # Visual 3 -- the measures behind each pillar      Visual 4 -- what the plan changes
-    # ══════════════════════════════════════════════════════════════════════
+    # Visual 3 -- the measures behind each pillar Visual 4 -- what the plan changes
     c3, c4 = st.columns(2)
     with c3:
         st.markdown(section_title("Visual 3 – The measures behind each pillar",
@@ -382,8 +363,9 @@ def render() -> None:
                     unsafe_allow_html=True)
         st.caption("Each cell is one measure's score out of 100 in its pillar's "
                    "latest reported year.  Low cells are what hold the pillar down.")
-        st.plotly_chart(visual3_measure_heatmap(ind_w, pillars_now, seen),
-                        use_container_width=True, config=_CHART_CONFIG)
+        fig3 = visual3_measure_heatmap(ind_w, pillars_now, seen)
+        record_chart("Underlying Indicator Heatmap", fig3, "Indicator scores out of 100 per pillar")
+        st.plotly_chart(fig3, use_container_width=True, config=_CHART_CONFIG)
     with c4:
         st.markdown(section_title("Visual 4 – What the plan changes by "
                                   f"{horizon}", "up",
@@ -391,13 +373,11 @@ def render() -> None:
                     unsafe_allow_html=True)
         st.caption("Points each pillar gains because of the plan, against the "
                    "same pillar if nothing changes.")
-        st.plotly_chart(visual4_pillar_gain(_build_gain(pathways, verdict, horizon),
-                                            horizon),
-                        use_container_width=True, config=_CHART_CONFIG)
+        fig4 = visual4_pillar_gain(_build_gain(pathways, verdict, horizon), horizon)
+        record_chart(f"Projected Pillar Gains by {horizon}", fig4, "Optimal strategy vs BAU score gain")
+        st.plotly_chart(fig4, use_container_width=True, config=_CHART_CONFIG)
 
-    # ════════════════════════════════════════════════════════════════════
     # Visual 5 -- how much the next bn of spend actually buys
-    # ════════════════════════════════════════════════════════════════════
     st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
     c5, _ = st.columns([1.6, 1])
     with c5:
@@ -412,12 +392,11 @@ def render() -> None:
                          np.linspace(BUDGET_RANGE[0], BUDGET_RANGE[1], 20)]
         _curve = budget_score_curve(ind_w, weights, STRATEGY_LIBRARY,
                                     base_year, horizon, _budget_ticks)
-        st.plotly_chart(visual5_budget_curve(_curve, budget),
-                        use_container_width=True, config=_CHART_CONFIG)
+        fig5 = visual5_budget_curve(_curve, budget)
+        record_chart("Budget vs Sustainability Score Curve", fig5, f"Horizon {horizon} index score across yearly budgets")
+        st.plotly_chart(fig5, use_container_width=True, config=_CHART_CONFIG)
 
-    # ══════════════════════════════════════════════════════════════════════
     # The answer -- the measures the yearly money pays for
-    # ══════════════════════════════════════════════════════════════════════
     st.markdown(section_title("The measures this budget pays for", "overview",
                               badge=f"{_money(budget, factor_cost)} {unit_cost} / year"),
                 unsafe_allow_html=True)
@@ -447,7 +426,7 @@ def render() -> None:
     else:
         st.info("This budget is too small to start any measure.")
 
-    # ---- Bottom line ----
+    # Bottom line
     now_s = (f"{verdict['index_now']:.1f}"
              if np.isfinite(verdict["index_now"]) else "--")
     opt_s = (f"{verdict['index_optimal']:.1f}"
@@ -463,3 +442,27 @@ def render() -> None:
              f"{_money(package['committed_bn'], factor_cost)} {unit_cost} a "
              f"year.{weak_txt}")
     st.markdown(conclusion_card([line1, line2]), unsafe_allow_html=True)
+
+    # Record filters, KPIs, and unit-converted export datasets
+    record_filters({
+        "Priority Preset": preset,
+        "Yearly Budget": f"{_money(budget, factor_cost)} {unit_cost}",
+        "Eval Year": str(base_year),
+        "Horizon": str(horizon),
+    })
+    record_kpi(f"Current Sustainability Index ({score_year})", now_s, "/ 100", f"{reported} of {len(PILLARS)} pillars in {base_year}")
+    record_kpi(f"Optimal Plan Score ({horizon})", opt_s, "/ 100", f"BAU {bau_s} ({verdict['gap_vs_bau']:+.1f} pts)")
+    record_kpi("Committed Annual Budget", _money(package["committed_bn"], factor_cost), f"{unit_cost} / yr", f"{len(funded)} of {len(STRATEGY_LIBRARY)} measures funded")
+
+    if funded:
+        funded_exp = pd.DataFrame(funded)[["name", "category", "phase", "cost_bn_per_year", "feasibility", "weighted_impact"]].rename(columns={
+            "name": "Measure", "category": "Pillar", "phase": "Phase",
+            "cost_bn_per_year": f"Cost / year ({unit_cost})",
+            "feasibility": "Feasibility (%)", "weighted_impact": "Impact (points)",
+        })
+        funded_exp["Pillar"] = funded_exp["Pillar"].map(PILLAR_WORDS)
+        funded_exp[f"Cost / year ({unit_cost})"] = funded_exp[f"Cost / year ({unit_cost})"] * _USD_PER_BN * factor_cost
+        record_table("Funded Strategy Measures", funded_exp, unit_note=unit_cost)
+    if pathways is not None and not pathways.empty:
+        record_table("Sustainability Pathways", pathways, unit_note="Index score (0-100)")
+    record_table("Pillar Indicators History", ind_w[ind_w["calendar_year"] <= base_year], unit_note="Scores (0-100)")

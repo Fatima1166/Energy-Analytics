@@ -1,48 +1,5 @@
 #!/usr/bin/env python3
-"""
-WisRule on energy.db  --  VERSION 2
-==================================
-Changes vs. wise_final_corrected.py (found by analysing a real run: 2,913 "rules" that were
-really ONE fact -- 19 trending indicators were all "High" in 2016-2018):
-  1. EQUIVALENT ITEMS ARE COLLAPSED  (Config.COLLAPSE_EQUIVALENT_ITEMS): items that cover exactly
-     the same rows of a slice are one item; each rule reports how many equivalent rules it stands for.
-  2. DETRENDING (Config.DETREND = "yoy" | "linear" | "none"): Low/Mid/High describe the year-on-year
-     CHANGE (or the residual from a linear trend) instead of the level, so "High" no longer means "late".
-  3. Config.N_LEVELS = 3 (terciles) or 2 (below/above median) -- 2 is safer on ~10-row slices.
-  4. All national columns (incl. der_* ratios and CO2) are now mined (the v1 loop skipped them).
-  5. Report heading no longer says "in every slice" when coverage < 100 %; rules are also exported to
-     a CSV that wisrule_cluster.py can cluster.
-Implements the two algorithms of Khan & Shaheen (2022), "WisRule: First
-cognitive algorithm of wise association rule mining" (J. Inf. Sci.):
-
-  Algorithm 1 : CATEGORICAL context  -> context adjusts the item UTILITY
-                (U = Ui +/- Ua, Procedure adjustUtility)
-  Algorithm 2 : NUMERIC context      -> context adjusts the SUPPORT
-                (Procedure Supp_context, eqs. 8-11 / Table 1)
-
-Both algorithms mine POSITIVE and NEGATIVE rules, both use UPII (eq. 15),
-WisVal (eq. 17) and iWisVal (eq. 19), and both finish by INTERSECTING the
-rulesets of every time interval x location (the paper's definition of a
-"wise rule").
-
-Data model
-----------
-One transaction = one (calendar_year, location) pair.
-  * location items : the location's own consumption level (province GWh, or
-                     sector GWh / BCF), bucketed Low/Mid/High WITHIN that
-                     location (so the item varies inside a slice).
-  * national items : year-level indicators (generation mix, losses, gas gap,
-                     GDP growth, CO2 ...) bucketed Low/Mid/High over all years,
-                     joined to every location row of that year.
-Time   = fixed-width year groups (Config.YEAR_GROUP_SIZE).
-Location = province  or  sector.
-
-Usage
------
-  python wise_final_corrected.py                      # interactive menus
-  python wise_final_corrected.py --time all --context eco_gdp_growth_pct --location province
-  python wise_final_corrected.py --selftest           # checks the paper's worked example
-"""
+"""VERSION 2 Changes vs."""
 
 import argparse
 import itertools
@@ -76,19 +33,17 @@ except ImportError:                                   # scipy missing -> test di
     _fisher_p = None
 
 
-# =============================================================================
 # SECTION 1: CONFIGURATION
-# =============================================================================
 class Config:
     DB_PATH = "energy.db"
     OUT_DIR = "."
 
-    # ---- TIME factor ---------------------------------------------------------
+    # TIME factor
     YEAR_GROUP_SIZE = 10         # 1999-2025 -> T1=1999-2008, T2=2009-2018, T3=2019-2025
                                  # (annual data: short intervals leave very few rows per slice)
     MIN_ROWS_PER_SLICE = 6       # a (time x location) slice needs >= this many rows
 
-    # ---- Thresholds (ms, mc, mi, mu in the paper) ---------------------------
+    # Thresholds (ms, mc, mi, mu in the paper)
     MIN_SUPPORT        = 0.25    # ms
     MIN_SUPPORT_COUNT  = 3       # absolute floor: itemset must occur in >= 3 rows
     MIN_CONFIDENCE     = 0.75    # mc
@@ -98,25 +53,21 @@ class Config:
     MAX_ITEMSET_SIZE   = 3       # Apriori level-wise candidate generation up to k
     MAX_FISHER_P       = None    # e.g. 0.05: keep a rule only if a one-sided Fisher exact test of
                                  # "A and B occur together more than chance" has p <= this value.
-                                 # Small slices (9 rows) otherwise produce many perfect-looking rules.
     BUCKET_WITHIN_TIME_GROUP = True   # Low/Mid/High computed inside each time interval
-    DETREND = "yoy"              # "yoy"    : items describe the year-on-year change
-                                 # "linear" : items describe the residual from a linear trend
-                                 # "none"   : items describe the raw level (trend dominates!)
+    DETREND = "yoy"              # "yoy" : items describe the year-on-year change
+                                 # "linear" : items describe the residual from a linear trend "none" : items
     N_LEVELS = 3                 # 3 = Low/Mid/High terciles, 2 = Low/High around the median
     COLLAPSE_EQUIVALENT_ITEMS = True   # merge items that cover identical rows in a slice
     MAX_ALIASES_SHOWN = 4
-    REQUIRE_LOCATION_ITEM = True # a rule must contain >= 1 location-level item (loc_*),
-                                 # otherwise national-only rules repeat identically in every
-                                 # location and the location intersection means nothing
+    REQUIRE_LOCATION_ITEM = True # a rule must contain >= 1 location-level item (loc_*)
+                                 # otherwise national-only rules repeat identically in every location
 
-    # ---- Intersection over time x location -----------------------------------
+    # Intersection over time x location
     MIN_COVERAGE     = 1.00      # 1.0 = strict paper definition (rule in EVERY slice)
     PARTIAL_COVERAGE = 0.60      # extra table: rules valid in >= 60 % of slices
     MAX_PARTIAL_ROWS = 25
 
-    # ---- UTILITY factor: expert weights per VARIABLE (0..1) ------------------
-    # Replace with the weights your domain expert gives you.
+    # UTILITY factor: expert weights per VARIABLE (0..1) Replace with the weights your
     ITEM_UTILITY = {
         "re_capacity_mw": 0.75, "re_gen_solar_gwh": 0.80, "re_gen_wind_gwh": 0.80,
         "re_gen_hydro_gwh": 0.85, "re_gen_coal_gwh": 0.90, "re_gen_gas_gwh": 0.85,
@@ -134,8 +85,7 @@ class Config:
     }
     DEFAULT_UTILITY = 0.50
 
-    # ---- CONTEXT factor -------------------------------------------------------
-    # Algorithm 2 (numeric): normal range [lo, hi] per context variable.
+    # CONTEXT factor Algorithm 2 (numeric): normal range [lo, hi] per context variable.
     NUMERIC_CONTEXTS = {
         "eco_gdp_growth_pct": dict(lo=2.0,  hi=6.0),
         "re_share_hydro_pct": dict(lo=22.0, hi=32.0),
@@ -145,18 +95,13 @@ class Config:
     CATEGORICAL_CONTEXTS = {
         "ov_sustainability_class": dict(abnormal="Unsustainable", ua=0.10, sign=+1),
     }
-    # Safety cap on the percentage difference of eqs. (8)-(11). The paper's
-    # formula is unbounded when the context value is close to 0; set to None
-    # for the literal paper formula.
+    # Safety cap on the percentage difference of eqs.
     CONTEXT_CAP_PCT = 50.0
-    # A time interval counts as "abnormal" when at least this share of its years carry the
-    # abnormal category (a plain mode would hide ties, e.g. 4 vs 4 years).
+    # A time interval counts as "abnormal" when at least this share of its years carry
     CATEGORICAL_ABNORMAL_SHARE = 0.50
 
 
-# =============================================================================
 # SECTION 2: LOAD energy.db
-# =============================================================================
 # (table, column, variable name used in items)
 NATIONAL_SPEC = [
     ("fact_renewable_energy", "capacity_mw",              "re_capacity_mw"),
@@ -199,7 +144,7 @@ def connect():
 def load_data(conn):
     yr = pd.read_sql("SELECT year_id, calendar_year FROM dim_year", conn)
 
-    # ---- national, year-level table ------------------------------------------
+    # national, year-level table
     cols = {}
     for table, col, name in NATIONAL_SPEC:
         d = pd.read_sql(f"SELECT year_id, {col} FROM {table}", conn)
@@ -215,7 +160,7 @@ def load_data(conn):
     nat["der_gas_gap_pct"]     = nat.ng_gap_bcf / nat.ng_consumption_bcf * 100
     nat["der_elec_import_pct"] = nat.el_imports_gwh / nat.el_consumption_gwh * 100
 
-    # ---- location-level tables -----------------------------------------------
+    # location-level tables
     prov = pd.read_sql(
         "SELECT f.year_id, p.province_name AS location, f.consumption_gwh AS loc_elec_prov_gwh "
         "FROM fact_elec_province_consumption f JOIN dim_province p USING(province_id)", conn
@@ -235,9 +180,7 @@ def load_data(conn):
                 years=(int(yr.calendar_year.min()), int(yr.calendar_year.max())))
 
 
-# =============================================================================
 # SECTION 3: DISCRETISATION -> BINARY ITEMS, TIME GROUPS
-# =============================================================================
 def tercile(series, n_levels=None):
     """Low/Mid/High (or Low/High) by quantiles; ties collapse bins instead of being split arbitrarily."""
     n_levels = n_levels or Config.N_LEVELS
@@ -298,13 +241,7 @@ def year_to_group(y, groups):
 
 
 def build_transactions(data, loc_mode, time_groups, exclude_var=None):
-    """Return (transactions DataFrame, item_cols). One row per (year, location).
-
-    1. Every series is DETRENDED first (Config.DETREND) -- otherwise all trending indicators are
-       "High" in the same late years and every pair of them becomes a perfect rule.
-    2. Low/Mid/High levels are then computed INSIDE each time interval.
-    Item names carry a suffix (":chg" / ":res") so the report shows what the level refers to.
-    """
+    """Return (transactions DataFrame, item_cols). One row per (year, location)."""
     suf = SUFFIX[Config.DETREND]
     raw_nat = data["nat"]
     nat_vars = [c for c in raw_nat.columns if c not in CATEGORICAL_VARS and c != exclude_var]
@@ -349,9 +286,7 @@ def build_transactions(data, loc_mode, time_groups, exclude_var=None):
     return trans, item_cols
 
 
-# =============================================================================
-# SECTION 4: MEASURES  (support, confidence, interest, utility, UPII, WisVal)
-# =============================================================================
+# SECTION 4: MEASURES (support, confidence, interest, utility, UPII, WisVal)
 def item_utility(item):
     var = item.split("=")[0].split(":")[0]          # drop the ":chg" / ":res" suffix
     return Config.ITEM_UTILITY.get(var, Config.DEFAULT_UTILITY)
@@ -362,12 +297,7 @@ def itemset_utility(items):
 
 
 def upii(uP, sP, uQ, sQ, uPQ, sPQ):
-    """Utility of Potentially Interesting Itemsets, eq. (15).
-
-    Implemented as in the paper's worked example (Sect. 4.2.1), which reproduces
-    UPII = 0.553:   (U(AB)S(AB) - U(A)S(A)U(B)S(B)) / (U(A)S(A)(1 - U(B)S(B))).
-    The printed eq. (15) writes Supp(A) where the example uses U(B)Supp(B).
-    """
+    """Utility of Potentially Interesting Itemsets, eq. (15)."""
     a, b = uP * sP, uQ * sQ
     den = a * (1.0 - b)
     if den <= 1e-12:
@@ -387,9 +317,7 @@ def iwisval(wv, sA, sB, ms):
     return wv + (sA + sB - 2 * ms + 1.0) / (abs(sA - ms) + abs(sB - ms) + 1.0)
 
 
-# =============================================================================
 # SECTION 5: CONTEXT HANDLERS
-# =============================================================================
 class NoContext:
     label = "none"
 
@@ -450,9 +378,7 @@ class CategoricalContext:
         return float(np.clip(u + self.sign * self.ua, 0, 1))
 
 
-# =============================================================================
 # SECTION 6: CORE MINING OF ONE (TIME x LOCATION) SLICE
-# =============================================================================
 def frequent_itemsets(masks, n, min_count):
     """Level-wise Apriori on bit-masks. Items of the same variable never co-occur."""
     var_of = {i: i.split("=")[0] for i in masks}
@@ -522,8 +448,7 @@ def _fmt(ante, cons, neg_a, neg_c):
 
 
 def _collapse(masks):
-    """Items covering exactly the same rows are ONE item. Representative = location item first,
-    then highest utility, then name (a fixed order, so it is the same in every slice)."""
+    """Items covering exactly the same rows are ONE item. Representative = location item first."""
     by_mask = defaultdict(list)
     for it, m in masks.items():
         by_mask[m].append(it)
@@ -567,7 +492,7 @@ def mine_slice(sl, item_cols, ctx):
     freq = frequent_itemsets(masks, n, min_count)
     rules = []
 
-    # ---------------- POSITIVE rules  A => B  (WisVal == 1) ------------------
+    # POSITIVE rules A => B (WisVal == 1)
     for itemset, (rule_mask, s_xy) in freq.items():
         if len(itemset) < 2:
             continue
@@ -586,13 +511,13 @@ def mine_slice(sl, item_cols, ctx):
                         type="positive", ante=a_, cons=c_, neg_a=False, neg_c=False,
                         form=_fmt(a_, c_, False, False), **m), aliases))
 
-    # ---------------- NEGATIVE rules (iWisVal == 2) ---------------------------
+    # NEGATIVE rules (iWisVal == 2)
     singles = list(masks)
     sup1 = {i: popcount(masks[i]) / n for i in singles}
     for X, Y in itertools.permutations(singles, 2):
         if X.split("=")[0] == Y.split("=")[0]:
             continue
-        # skip tautologies: X's equivalence class already contains another level of Y's variable
+        # skip tautologies: X's equivalence class already contains another level of Y's
         vx = {i.split("=")[0] for i in [X] + aliases.get(X, [])}
         vy = {i.split("=")[0] for i in [Y] + aliases.get(Y, [])}
         if vx & vy:
@@ -620,14 +545,14 @@ def mine_slice(sl, item_cols, ctx):
     return rules
 
 
-# ---------------- Algorithm 1 / Algorithm 2 wrappers --------------------------
+# Algorithm 1 / Algorithm 2 wrappers
 def algorithm_1_categorical(sl, item_cols, ctx_name):
     """Algorithm 1: categorical context -> adjust UTILITY by Ua."""
     cfg = Config.CATEGORICAL_CONTEXTS[ctx_name]
     vals = sl[f"ctx::{ctx_name}"].dropna()
     if len(vals) == 0:
         value = None
-    else:                                                    # Ck[i] for this interval:
+    else:                                                    # Ck[i] for this interval
         share = (vals == cfg["abnormal"]).mean()             # abnormal if >= X % of its years
         value = cfg["abnormal"] if share >= Config.CATEGORICAL_ABNORMAL_SHARE else "normal"
     ctx = CategoricalContext(ctx_name, value, cfg["abnormal"], cfg["ua"], cfg["sign"])
@@ -644,9 +569,7 @@ def algorithm_2_numeric(sl, item_cols, ctx_name):
     return mine_slice(sl, item_cols, ctx)
 
 
-# =============================================================================
 # SECTION 7: LOOP OVER TIME x LOCATION + INTERSECTION
-# =============================================================================
 def run_wisrule(trans, item_cols, time_groups_sel, ctx_name):
     slice_log, all_rules, evaluated = [], [], []
     algo = (algorithm_1_categorical if ctx_name in Config.CATEGORICAL_CONTEXTS
@@ -696,9 +619,7 @@ def intersect_rules(all_rules, evaluated):
     return final, partial
 
 
-# =============================================================================
 # SECTION 8: MENUS
-# =============================================================================
 def ask_choice(prompt, options, allow_all=False, allow_none=False):
     print(f"\n{prompt}")
     for i, o in enumerate(options, 1):
@@ -722,9 +643,7 @@ def ask_choice(prompt, options, allow_all=False, allow_none=False):
         print("  invalid choice, try again")
 
 
-# =============================================================================
 # SECTION 9: REPORT
-# =============================================================================
 NOTES = [
     "Items are Low/Mid/High (or Low/High) of the year-on-year change (':chg') or of the residual from a "
     "linear trend (':res') when Config.DETREND is not 'none'; a rule such as A:chg=High ⇒ B:chg=Low means "
@@ -761,7 +680,7 @@ RULE_COLUMNS = ["dimension", "set", "type", "rule", "antecedent", "consequent", 
                 "neg_consequent", "coverage", "n_slices", "n_total", "support", "confidence",
                 "interest", "upii", "utility", "represents", "aliases", "time_groups",
                 "locations", "context_cases",
-                # --- scenario columns: which run produced the rule ---
+                # scenario columns: which run produced the rule
                 "run_id", "time_selection", "context", "algorithm", "detrend", "levels",
                 "year_group_size", "min_support", "min_confidence", "min_interest", "min_upii",
                 "min_utility", "required_coverage", "collapse_equivalent"]
@@ -853,10 +772,7 @@ def write_report(path_base, selections, results):
     return out
 
 
-# =============================================================================
 # SECTION 9b: SHARED HELPERS FOR THE CATEGORY-COMPARISON PROGRAMS
-#   (wisrule_province_context.py, wisrule_time_context.py)
-# =============================================================================
 def make_scenario(time_selection, context, algorithm):
     return dict(
         run_id=datetime.now().strftime("%Y%m%d_%H%M%S"), time_selection=time_selection,
@@ -896,8 +812,7 @@ COMPARE_EXTRA = ["category", "comparison", "other_coverage", "other_support", "o
 
 
 def export_compare_csv(path, rows, scenario):
-    """Same columns as export_rules_csv (so wisrule_cluster.py works) + comparison columns.
-    'dimension' holds the category name, so clustering separates the two categories."""
+    """Same columns as export_rules_csv (so wisrule_cluster.py works) + comparison columns."""
     sc = [scenario[k] for k in RULE_COLUMNS[21:]]
     out = []
     for r in rows:
@@ -944,7 +859,7 @@ def write_compare_report(path_base, title, selections, rows, logs, name_a, name_
         if len(body) > MAX_DOCX_ROWS:
             doc.add_paragraph(f"… {len(body) - MAX_DOCX_ROWS} more rows, see the CSV.")
 
-    # ---- summary ---------------------------------------------------------------
+    # summary
     doc.add_heading("Summary", level=1)
     cats = [name_a, name_b]
     classes = ["common", f"only_{name_a}", f"only_{name_b}"]
@@ -955,7 +870,7 @@ def write_compare_report(path_base, title, selections, rows, logs, name_a, name_
                      sum(r["type"] == "negative" for r in sel), sum(r["represents"] for r in sel)])
     table(["Class", "Distinct rules", "Positive", "Negative", "Stands for (equivalent rules)"], body)
 
-    # ---- common rules ----------------------------------------------------------
+    # common rules
     com = sorted([r for r in rows if r["comparison"] == "common" and r["category"] == name_a],
                  key=lambda r: -abs(r["delta_support"]))
     doc.add_heading(f"Rules found in BOTH categories ({len(com)})", level=1)
@@ -970,7 +885,7 @@ def write_compare_report(path_base, title, selections, rows, logs, name_a, name_
     else:
         doc.add_paragraph("No rule was found in both categories.")
 
-    # ---- category-specific rules -----------------------------------------------
+    # category-specific rules
     for cat in cats:
         only = sorted([r for r in rows if r["comparison"] == f"only_{cat}"],
                       key=lambda r: (r["set"] != "final", -r["upii"]))
@@ -994,9 +909,7 @@ def write_compare_report(path_base, title, selections, rows, logs, name_a, name_
     return out
 
 
-# =============================================================================
-# SECTION 10: SELF-TEST (paper's worked example, Sect. 4.2.1)
-# =============================================================================
+# SECTION 10: SELF-TEST (paper's worked example, Sect.
 def selftest():
     u = upii(0.6, 0.7, 0.6, 0.6, 0.6, 0.5)
     wv = wisval(0.5, 0.712, 0.17, u, 0.3, 0.5, 0.05, 0.5)
@@ -1007,9 +920,7 @@ def selftest():
     print("self-test OK")
 
 
-# =============================================================================
 # SECTION 11: MAIN
-# =============================================================================
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", default=Config.DB_PATH)
@@ -1048,7 +959,7 @@ def main():
     print(f"\nYears {data['years'][0]}–{data['years'][1]}; time groups: "
           + ", ".join(f"{k}={s}–{e}" for k, (s, e) in time_groups.items()))
 
-    # ---- 1. TIME ---------------------------------------------------------------
+    # 1. TIME
     if args.time is None:
         labels = [f"{k} ({s}–{e})" for k, (s, e) in time_groups.items()]
         ch = ask_choice("Select TIME group:", labels, allow_all=True)
@@ -1057,7 +968,7 @@ def main():
         chosen_tg = args.time if args.time.lower() != "all" else "all"
     tgs = list(time_groups) if chosen_tg == "all" else [chosen_tg]
 
-    # ---- 2. CONTEXT ------------------------------------------------------------
+    # 2. CONTEXT
     ctx_options = list(Config.NUMERIC_CONTEXTS) + list(Config.CATEGORICAL_CONTEXTS)
     if args.context is None:
         ctx_name = ask_choice("Select CONTEXT variable (numeric → Algorithm 2, categorical → Algorithm 1):",
@@ -1070,7 +981,7 @@ def main():
                  if ctx_name in Config.CATEGORICAL_CONTEXTS
                  else "Algorithm 2 (numeric context, support adjustment)")
 
-    # ---- 3. LOCATION -----------------------------------------------------------
+    # 3. LOCATION
     if args.location is None:
         ch = ask_choice("Select LOCATION dimension:", ["province", "sector", "both"])
     else:

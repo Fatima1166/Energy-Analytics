@@ -1,17 +1,4 @@
-"""
-dashboards/q1_parameter_relationships/charts.py -- visuals for Question 1
-(the relationships among energy parameters over a chosen period).
-
-Simple chart types, one per analytical job:
-V1  Correlation heat-map        -- parameter x parameter Pearson r
-V2  Pair scatter + OLS trend    -- two parameters, fitted line + R² note
-V3  Rolling correlation line    -- stability of one pair across sliding windows
-V7  Top relationship ranking      -- lollipop of the strongest |r| pairs
-V8  Correlation distribution      -- histogram of every pairwise r
-
-Presentation-only ("dumb"): the core/parameter_relationships.py engine
-pre-computes every value; these functions only draw.
-"""
+"""visuals for Question 1 (the relationships among energy parameters over a chosen period)."""
 
 from __future__ import annotations
 
@@ -21,7 +8,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
-# ═══════════════════════════ shared dark theme ═══════════════════════════════
+# shared dark theme
 
 _AXIS = "#2A2F3A"
 _TICK = "#8B95A7"
@@ -61,7 +48,7 @@ def _empty(fig, msg="No data available", **kw):
     return _dark_theme(fig, **kw)
 
 
-# ═══════════════════ V1 -- correlation heat-map ══════════════════════════════
+# V1 -- correlation heat-map
 
 def visual1_corr_heatmap(corr: pd.DataFrame, labels: list) -> go.Figure:
     """Parameter x matrix of Pearson r (-1..+1); green = co-move, red = inverse."""
@@ -92,7 +79,7 @@ def visual1_corr_heatmap(corr: pd.DataFrame, labels: list) -> go.Figure:
     return fig
 
 
-# ═══════════════════ V2 -- pair scatter + OLS trend ══════════════════════════
+# V2 -- pair scatter + OLS trend
 
 def visual2_pair_scatter(fit: dict, x_label: str, y_label: str,
                          x_unit: str, y_unit: str,
@@ -145,7 +132,7 @@ def visual2_pair_scatter(fit: dict, x_label: str, y_label: str,
     return fig
 
 
-# ═══════════════════ V3 -- rolling correlation line ══════════════════════════
+# V3 -- rolling correlation line
 
 def visual3_rolling_corr(roll: pd.DataFrame, pair_label: str,
                          window: int) -> go.Figure:
@@ -174,11 +161,10 @@ def visual3_rolling_corr(roll: pd.DataFrame, pair_label: str,
     return fig
 
 
-# ═══════════════ V7 -- top relationship ranking (lollipop) ══════════════
+# V7 -- top relationship ranking (lollipop)
 
 def visual7_top_pairs(pairs: pd.DataFrame, labels: dict, n: int = 12) -> go.Figure:
-    """Lollipop ranking of the strongest parameter links: the stem spans 0 → r
-    and the dot carries the exact coefficient."""
+    """Lollipop ranking of the strongest parameter links: the stem spans 0 → r."""
     fig = go.Figure()
     if pairs is None or pairs.empty:
         return _empty(fig, "No computable pairs in this period", height=430,
@@ -208,11 +194,10 @@ def visual7_top_pairs(pairs: pd.DataFrame, labels: dict, n: int = 12) -> go.Figu
     return fig
 
 
-# ═══════════════ V8 -- correlation distribution (histogram) ═════════════
+# V8 -- correlation distribution (histogram)
 
 def visual8_corr_distribution(pairs: pd.DataFrame) -> go.Figure:
-    """How connected is the system? Histogram of every computable pairwise r,
-    positive links in emerald and inverse links in red."""
+    """How connected is the system? Histogram of every computable pairwise r."""
     fig = go.Figure()
     if pairs is None or pairs.empty:
         return _empty(fig, "No computable pairs in this period", height=430,

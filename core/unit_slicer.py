@@ -1,9 +1,4 @@
-"""
-core/unit_slicer.py -- sidebar unit selector and session accessors.
-
-Each dropdown defaults to the base unit the data is stored in
-(TOE / GWh / MW / BCF / t / USD).
-"""
+"""sidebar unit selector and session accessors."""
 
 from __future__ import annotations
 
@@ -14,9 +9,7 @@ from core.units import DOMAINS, DOMAIN_ORDER, defaults, normalise
 SESSION_KEY = "unit_prefs"
 
 
-# ---------------------------------------------------------------------------
 # Session accessors
-# ---------------------------------------------------------------------------
 def get_units() -> dict:
     """Current display unit per domain, always complete."""
     prefs = st.session_state.get(SESSION_KEY)
@@ -43,19 +36,9 @@ def set_unit(domain: str, unit: str) -> None:
     st.session_state[f"unit_sel_{domain}"] = prefs[domain]
 
 
-# ---------------------------------------------------------------------------
 # Sidebar UI
-# ---------------------------------------------------------------------------
 def render_sidebar_unit_slicer(domains: list = None, in_expander: bool = True) -> dict:
-    """
-    Draw the unit selectors for the active dashboard and return the resulting
-    preference dict, e.g. ``{"energy": "TOE", "gas": "BCF", ...}``.
-
-    `domains` should list only the unit families the dashboard actually renders
-    (each dashboard declares them in ``dashboards.registry``), so a dashboard is
-    never offered a unit it does not use.  Order is preserved and unknown names
-    are ignored.  When omitted, every known domain is shown.
-    """
+    """Draw the unit selectors for the active dashboard and return the resulting."""
     if domains is not None:
         wanted = [d for d in domains if d in DOMAINS]
         if not wanted:
@@ -100,9 +83,7 @@ def render_sidebar_unit_slicer(domains: list = None, in_expander: bool = True) -
                 help=cfg["note"],
             )
 
-    # Persist this run's selection.  Start from what is already stored and only
-    # overwrite the domains drawn for this dashboard, so a preference chosen on
-    # one dashboard survives while another is open.
+    # Persist this run's selection.
     prefs = get_units()
     for dom in display_domains:
         chosen = st.session_state.get(f"unit_sel_{dom}")

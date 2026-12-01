@@ -1,15 +1,4 @@
-"""
-scripts/smoke_test_app.py -- headless smoke test of every dashboard.
-
-Runs the Streamlit app with ``streamlit.testing.v1.AppTest`` and switches the
-sidebar dashboard selector through all registered dashboards, failing loudly on
-any exception.  This is the check that catches import errors, bad Plotly calls
-and missing session state without opening a browser.
-
-Usage (from the project root):
-
-    .venv\\Scripts\\python.exe scripts\\smoke_test_app.py
-"""
+"""headless smoke test of every dashboard."""
 
 from __future__ import annotations
 
@@ -21,8 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-# Streamlit writes session temp files under %TEMP%; point that inside the
-# project so the run works under a confined sandbox and cleans up after itself.
+# Streamlit writes session temp files under %TEMP%
 _TMP = ROOT / ".tmp"
 _TMP.mkdir(exist_ok=True)
 os.environ["TMP"] = os.environ["TEMP"] = str(_TMP)
@@ -40,8 +28,7 @@ from streamlit.testing.v1 import AppTest          # noqa: E402
 from core.auth import SESSION_USER                # noqa: E402
 from dashboards.registry import DASHBOARDS        # noqa: E402
 
-# The app stops at the login screen unless a user is in session state, so the
-# test seeds one and gets past the gate.
+# The app stops at the login screen unless a user is in session state, so the test
 _TEST_USER = {"id": 1, "username": "smoke", "full_name": "Smoke Test"}
 
 
@@ -104,6 +91,4 @@ if __name__ == "__main__":
     sys.stdout.flush()
     sys.stderr.flush()
     # Skip interpreter-exit cleanup: the last Streamlit temp directory cannot be
-    # removed under a confined Windows sandbox (os.chmod denied), and that
-    # PermissionError would otherwise overwrite this script's exit code.
     os._exit(exit_code)

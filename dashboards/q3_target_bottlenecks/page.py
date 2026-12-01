@@ -1,18 +1,4 @@
-"""
-Target Bottlenecks dashboard (Question 3).
-
-Question 3 asks what is blocking the planned targets, so this page keeps only
-the three ingredients of that answer:
-
-  1. Sidebar       -- which years to look at
-  2. KPI cards     -- the four planned targets, each with its benchmark, its
-                      gap, the direction of travel and how severe the miss is
-  3. Visuals       -- where the energy is lost, what we import, the gas
-                      shortfall, and all four distances to target together
-
-Benchmarks come from the database (dim_target) through core.targets, and every
-number is computed by core.bottleneck_metrics -- this page only lays it out.
-"""
+"""Target Bottlenecks dashboard (Question 3)."""
 
 from __future__ import annotations
 
@@ -34,6 +20,7 @@ from core.queries import (
 from core.targets import KPI_SPEC, load_targets
 from core.unit_slicer import get_units
 from core.units import display_factor, normalise
+from core.reporting import record_chart, record_filters, record_kpi, record_table, scale_frame
 from core.year_filter import get_year_filter, filter_predicted_df
 
 from .charts import (
@@ -72,7 +59,7 @@ def _num(value) -> float:
     return 0.0 if out != out else out
 
 
-# --- Sidebar: Year Range ---
+# Sidebar: Year Range
 
 def _sidebar_filters() -> dict:
     st.sidebar.markdown(
@@ -146,27 +133,18 @@ _CARD_CSS = """
 
 
 def _kpi_card(reading, rank: int | None) -> str:
-    """Target-aware KPI card for one benchmark.
-
-    Power BI style blank: when the reference year has no source row for this
-    metric the value, YoY and gap cells render as empty strings -- never a
-    silent 0.0 that could be mistaken for a real measurement.
-    """
+    """Target-aware KPI card for one benchmark."""
     sev = reading.sev
     colour = reading.color
     is_missing = (reading.actual_value is None) or pd.isna(reading.actual_value)
 
-    # Every span below carries text. An empty inline <span> (the old flex
-    # spacer) made Streamlit's markdown parser leak the raw tag as literal
-    # text on a "no data" year, so the footer is built from non-empty bits
-    # and right-alignment uses margin-left:auto instead of a spacer span.
+    # Every span below carries text.
     target_html = ""
     if reading.target is not None and not pd.isna(reading.target):
         target_html = f"{reading.target:,.1f}%"
 
     if is_missing:
-        # Rule 4: the reference year reported nothing for this metric, so the
-        # value area says "no reading" -- never a silent 0.0.
+        # Rule 4: the reference year reported nothing for this metric, so the value area
         value_block = (
             '<div style="min-height:22px;margin-bottom:8px;">'
             '<span style="color:#64748B;font-size:13px;font-weight:700;'
@@ -283,7 +261,7 @@ def render():
 
     st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
 
-    # --- Row 1: where the energy is lost, and what we buy from abroad ---
+    # Row 1: where the energy is lost, and what we buy from abroad
     r1c1, r1c2 = st.columns(2)
 
     with r1c1:
@@ -292,8 +270,10 @@ def render():
                           badge=f"{wf_year} · {e_u}"),
             unsafe_allow_html=True)
         st.caption(f"Energy the country gets in {wf_year}, split into the parts lost on the way and the part that actually reaches users ({e_u}).")
+        fig1 = visual1_loss_waterfall(chart_series, wf_year, unit=e_u)
+        record_chart(f"Where the Energy Is Lost ({wf_year})", fig1, f"Primary supply to delivered consumption waterfall ({e_u})")
         st.plotly_chart(
-            visual1_loss_waterfall(chart_series, wf_year, unit=e_u),
+            fig1,
             use_container_width=True, config={"displayModeBar": False})
 
     with r1c2:
@@ -302,11 +282,13 @@ def render():
                           badge=f"{span} · {e_u}"),
             unsafe_allow_html=True)
         st.caption(f"How much energy arrives from abroad ({e_u}, bars) and what share of our total supply that is (line).")
+        fig2 = visual2_import_dependence(chart_series, year_range, unit_energy=e_u)
+        record_chart("Energy Import Dependence", fig2, f"Imported energy ({e_u}) and share of primary supply (%)")
         st.plotly_chart(
-            visual2_import_dependence(chart_series, year_range, unit_energy=e_u),
+            fig2,
             use_container_width=True, config={"displayModeBar": False})
 
-    # --- Row 2: the gas shortfall, then all four targets on one chart ---
+    # Row 2: the gas shortfall, then all four targets on one chart
     r2c1, r2c2 = st.columns(2)
     gas_t = targets.get("gas_self_suff_pct", {})
 
@@ -316,9 +298,11 @@ def render():
                           badge=f"{span} · {g_u} · target {_num(gas_t.get('target')):.0f}%"),
             unsafe_allow_html=True)
         st.caption(f"Gas we pump from our own fields against gas we burn ({g_u}). The red dip below the bars is the amount we cannot cover.")
+        fig3 = visual3_gas_balance(chart_series, year_range,
+                                   target=_num(gas_t.get("target")), unit_gas=g_u)
+        record_chart("Gas Made vs Gas Used", fig3, f"Domestic gas production vs consumption ({g_u})")
         st.plotly_chart(
-            visual3_gas_balance(chart_series, year_range,
-                                target=_num(gas_t.get("target")), unit_gas=g_u),
+            fig3,
             use_container_width=True, config={"displayModeBar": False})
 
     with r2c2:
@@ -327,12 +311,14 @@ def render():
                           badge=span),
             unsafe_allow_html=True)
         st.caption("All four targets on one chart. A line above the middle means that target is met; below it means missed.")
+        fig4 = visual4_gap_paths(data["timeline"], year_range,
+                                 _GAP_LABELS, _GAP_COLORS)
+        record_chart("Distance to Each Policy Target", fig4, "Gap vs policy target across time (percentage points)")
         st.plotly_chart(
-            visual4_gap_paths(data["timeline"], year_range,
-                              _GAP_LABELS, _GAP_COLORS),
+            fig4,
             use_container_width=True, config={"displayModeBar": False})
 
-    # ---- Bottom line ----
+    # Bottom line
     ranking = data["ranking"]
     if not ranking:
         lines = ["Not enough readings in this year range to judge the targets."]
@@ -353,4 +339,34 @@ def render():
                 "All four checks are holding their targets.",
             ]
     st.markdown(conclusion_card(lines), unsafe_allow_html=True)
+
+    # Record filters, KPIs, and unit-converted export datasets
+    record_filters({"Year Range": span})
+    for spec in KPI_SPEC:
+        rd = readings.get(spec["key"])
+        if rd is None:
+            continue
+        is_missing = (rd.actual_value is None) or pd.isna(rd.actual_value)
+        val_txt = "no reading" if is_missing else f"{rd.actual_value:,.1f}%"
+        tgt_txt = f"Target {rd.target:,.1f}%" if (rd.target is not None and not pd.isna(rd.target)) else ""
+        gap_txt = "" if is_missing else f" | Gap {rd.gap:+.1f}pp ({rd.sev['label']})"
+        record_kpi(rd.title, val_txt, "%", f"{tgt_txt}{gap_txt}".strip(" |"))
+
+    cs_win = chart_series[(chart_series["calendar_year"] >= year_range[0]) & (chart_series["calendar_year"] <= year_range[1])]
+    record_table(
+        "Bottleneck Metrics",
+        scale_frame(cs_win, {
+            "supply_toe": (f"Primary Supply ({e_u})", 1.0),
+            "import_toe": (f"Imports ({e_u})", 1.0),
+            "losses_toe": (f"Total Losses ({e_u})", 1.0),
+            "td_losses_toe": (f"T&D Losses ({e_u})", 1.0),
+            "gas_production_bcf": (f"Gas Production ({g_u})", 1.0),
+            "gas_consumption_bcf": (f"Gas Consumption ({g_u})", 1.0),
+        }, {"calendar_year": "Year"}, keep_only_mapped=True),
+        unit_note=f"{e_u}, {g_u}",
+    )
+    if data.get("timeline") is not None and not data["timeline"].empty:
+        tl = data["timeline"]
+        tl_win = tl[(tl["calendar_year"] >= year_range[0]) & (tl["calendar_year"] <= year_range[1])] if "calendar_year" in tl.columns else tl
+        record_table("Target Gaps", tl_win, unit_note="Percentage points vs target")
 

@@ -12,7 +12,6 @@ GEN_COLS = ["solar_gwh", "wind_gwh", "hydro_gwh", "other_gwh",
 DFMT = ",.2f"          # plotly/d3 number format used in hover + text labels
 
 # The emission unit codes off the sidebar slider, said in words, so a legend
-# or axis title reads "million tonnes" instead of "Mt".
 EM_WORDS = {"t": "tonnes", "kt": "thousand tonnes", "Mt": "million tonnes"}
 
 
@@ -64,14 +63,10 @@ def _dark_theme(fig, height=360, y_title=None, x_title="Year", legend_h=True):
     return fig
 
 
-# ---------------- Visual 1: RE Share % Line Chart (Actual + Projected) ----------------
+# Visual 1: RE Share % Line Chart (Actual + Projected)
 def visual1_re_share_chart(all_scenarios_data: dict, selected_scenario: str,
                            year_range: tuple, units: dict = None):
-    """
-    Visual 1: Tracks renewable share over time and projects future share under
-    the selected scenario. A share is dimensionless, so this chart is not
-    affected by the unit slicer.
-    """
+    """Visual 1: Tracks renewable share over time and projects future share under."""
     fig = go.Figure()
     sel_df = all_scenarios_data[selected_scenario]
     filtered_df = sel_df[(sel_df["calendar_year"] >= year_range[0]) & (sel_df["calendar_year"] <= year_range[1])]
@@ -80,8 +75,7 @@ def visual1_re_share_chart(all_scenarios_data: dict, selected_scenario: str,
 
     # 1. Historical Actual Line (1999 - last reported year)
     hist_df = filtered_df[filtered_df["data_type"] == "Actual"]
-    # FY2025-26 is now recorded for generation, so the reported/projection
-    # boundary follows the data instead of a hardcoded year.
+    # FY2025-26 is now recorded for generation, so the reported/projection boundary
     actual_end = int(hist_df["calendar_year"].max()) if not hist_df.empty else 2024
     if not hist_df.empty:
         fig.add_trace(go.Scatter(
@@ -142,13 +136,10 @@ def visual1_re_share_chart(all_scenarios_data: dict, selected_scenario: str,
     return _dark_theme(fig, height=360, y_title="Renewable share (%)", legend_h=True)
 
 
-# ---------------- Visual 2: Generation Mix Stacked Column ----------------
+# Visual 2: Generation Mix Stacked Column
 def visual2_generation_mix_chart(proj_df: pd.DataFrame, year_range: tuple,
                                  units: dict = None):
-    """
-    Visual 2: Source-wise generation (Solar, Wind, Hydro, Nuclear, Gas, Coal)
-    rendered in the electricity unit chosen in the sidebar.
-    """
+    """Visual 2: Source-wise generation (Solar, Wind, Hydro, Nuclear, Gas, Coal)."""
     u = unit_for(units, "electricity")
     df = proj_df[(proj_df["calendar_year"] >= year_range[0]) &
                  (proj_df["calendar_year"] <= year_range[1])].copy()
@@ -191,14 +182,11 @@ def visual2_generation_mix_chart(proj_df: pd.DataFrame, year_range: tuple,
     return _dark_theme(fig, height=360, y_title=f"Power made ({u})", legend_h=True)
 
 
-# ---------------- Visual 3: Scenario Comparison Clustered Bar ----------------
+# Visual 3: Scenario Comparison Clustered Bar
 def visual3_scenario_comparison_chart(comparison_df: pd.DataFrame,
                                       target_year: int = 2035,
                                       units: dict = None):
-    """
-    Visual 3: Compares RE Share (%), CO2 Emissions Avoided and Fossil Avoided
-    across all five scenarios, in the selected emission / electricity units.
-    """
+    """Visual 3: Compares RE Share (%), CO2 Emissions Avoided and Fossil Avoided."""
     e_u = unit_for(units, "electricity")
     em_u = unit_for(units, "emission")
 
@@ -245,14 +233,10 @@ def visual3_scenario_comparison_chart(comparison_df: pd.DataFrame,
     return _dark_theme(fig, height=360, y_title=f"Results in {target_year}", x_title="Scenario", legend_h=True)
 
 
-# ---------------- Visual 3 (year by year): annual outcomes to the target year ----------------
+# Visual 3 (year by year): annual outcomes to the target year
 def visual3_yearly_outcomes_chart(proj_df: pd.DataFrame, year_range: tuple,
                                   units: dict = None):
-    """
-    Visual 3 (year by year): the annual CO2 emissions avoided and fossil
-    generation avoided for the selected scenario, one bar per year up to the
-    target year.
-    """
+    """Visual 3 (year by year): the annual CO2 emissions avoided and fossil."""
     e_u = unit_for(units, "electricity")
     em_u = unit_for(units, "emission")
 
@@ -313,13 +297,10 @@ def visual3_yearly_outcomes_chart(proj_df: pd.DataFrame, year_range: tuple,
     return fig
 
 
-# ---------------- Visual 4: Renewable Capacity by Source (Stacked Area) ----------------
+# Visual 4: Renewable Capacity by Source (Stacked Area)
 def visual4_renewable_capacity_chart(cap_df: pd.DataFrame, year_range: tuple,
                                      units: dict = None):
-    """
-    Visual 4: Which renewable type is growing fastest.
-    installed_capacity_mw by source and year, in the selected power unit.
-    """
+    """Visual 4: Which renewable type is growing fastest."""
     u = unit_for(units, "power")
     df = cap_df[(cap_df["calendar_year"] >= year_range[0]) &
                 (cap_df["calendar_year"] <= year_range[1])].copy()
@@ -334,9 +315,7 @@ def visual4_renewable_capacity_chart(cap_df: pd.DataFrame, year_range: tuple,
         aggfunc="sum",
         fill_value=np.nan,
     )
-    # A stacked area cannot hold a gap, so a year where one source has no
-    # reading is left out of the stack entirely rather than drawn as if that
-    # source had zero plant installed.
+    # A stacked area cannot hold a gap, so a year where one source has no reading
     cap_pivot = cap_pivot.dropna()
 
     color_map = {

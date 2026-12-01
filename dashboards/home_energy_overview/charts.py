@@ -1,13 +1,4 @@
-"""
-dashboards/home_energy_overview/charts.py -- landing visuals for the Energy
-Overview home page.
-
-Visuals:
-H1  Supply vs Demand Area Lines  -- The national energy balance & conversion gap
-H2  Fuel-Mix Donut               -- Latest-year primary supply by energy carrier
-H3  CO2 Emission Profile         -- Annual emissions with recent-year emphasis
-H4  Power Generation Trajectory  -- Historical grid output growth (GWh)
-"""
+"""landing visuals for the Energy Overview home page."""
 
 from __future__ import annotations
 
@@ -80,11 +71,10 @@ def _empty(fig, msg="No data available", **kw):
     return _dark_theme(fig, **kw)
 
 
-# ═══════════════ H1 -- supply vs demand (area lines) ════════════════════════
+# H1 -- supply vs demand (area lines)
 
 def visual1_supply_demand(hist: pd.DataFrame, unit: str, factor: float) -> go.Figure:
-    """Two filled lines: primary supply above final demand; the widening or
-    narrowing band between them represents conversion, refining & T&D losses."""
+    """Two filled lines: primary supply above final demand; the widening or."""
     fig = go.Figure()
     if hist is None or hist.empty:
         return _empty(fig, "No supply/demand history", height=330,
@@ -113,7 +103,7 @@ def visual1_supply_demand(hist: pd.DataFrame, unit: str, factor: float) -> go.Fi
     return fig
 
 
-# ═══════════════ H2 -- fuel mix donut ════════════════════════════════════════
+# H2 -- fuel mix donut
 
 def visual2_fuel_donut(mix: pd.DataFrame) -> go.Figure:
     """Latest-year primary supply share by source as a modern donut."""
@@ -181,7 +171,7 @@ def visual2_fuel_donut(mix: pd.DataFrame) -> go.Figure:
     return fig
 
 
-# ═══════════════ H3 -- CO2 emissions (vertical bars) ════════════════════════
+# H3 -- CO2 emissions (vertical bars)
 
 def visual3_co2_bars(hist: pd.DataFrame, unit: str, factor: float) -> go.Figure:
     """Annual CO2 emissions; modern gradient-styled bars with latest highlight."""
@@ -204,7 +194,7 @@ def visual3_co2_bars(hist: pd.DataFrame, unit: str, factor: float) -> go.Figure:
     return fig
 
 
-# ═══════════════ H4 -- Electricity Generation Trajectory ══════════════════════
+# H4 -- Electricity Generation Trajectory
 
 def visual4_generation_trajectory(hist: pd.DataFrame, unit: str, factor: float) -> go.Figure:
     """Annual power generation (GWh) trajectory."""

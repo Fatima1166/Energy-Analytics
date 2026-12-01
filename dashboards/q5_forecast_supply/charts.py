@@ -1,18 +1,4 @@
-"""
-dashboards/q5_forecast_supply/charts.py -- the six charts for Forecasted Energy
-Supply (question 5).
-
-  V1  Supply so far        -- primary energy by source, and electricity by source
-  V2  Three ways supply can go -- slow, planned and fast growth to the horizon
-  V3  What the electricity is made of -- each source, and the clean share
-  V4  Does supply cover demand -- supply next to the demand question 4 forecasts
-  V5  Where the supply comes from -- made at home vs bought from abroad
-  V6  How far to trust it   -- average error on years the model had not seen
-
-Every chart is drawn the same way: the years we were told about are solid, the
-years the model guesses are dashed, so a guessed figure is never mistaken for a
-real one.
-"""
+"""the six charts for Forecasted Energy Supply (question 5)."""
 
 from __future__ import annotations
 
@@ -30,7 +16,7 @@ from core.supply_forecast import (
     SCENARIO_ORDER,
 )
 
-# ═══════════════════════════ shared dark theme ═══════════════════════════════
+# shared dark theme
 
 _AXIS = "#2A2F3A"
 _TICK = "#8B95A7"
@@ -63,8 +49,7 @@ def _dark_theme(fig, height: int = 380, y_title: Optional[str] = None,
                      tickfont=dict(size=11, color=_TICK))
     fig.update_yaxes(gridcolor=_AXIS, zerolinecolor=_AXIS,
                      tickfont=dict(size=11, color=_TICK))
-    # Only assign title when a non-None string is given, so that multi-panel
-    # charts which set their own per-row/col titles are not overwritten.
+    # Only assign title when a non-None string is given, so that multi-panel charts
     if x_title:
         fig.update_xaxes(title=dict(text=x_title, font=dict(size=11.5, color=_TEXT)))
     if y_title:
@@ -92,7 +77,7 @@ def _boundary(fig, year: Optional[int] = HISTORY_END, text: str = "Measured here
     return fig
 
 
-# ═══════════════════════════ V1: supply so far ═══════════════════════════════
+# V1: supply so far
 
 def visual1_history_trajectory(
     hist: pd.DataFrame,
@@ -101,8 +86,7 @@ def visual1_history_trajectory(
     unit_elec: str = "GWh",
     factor_elec: float = 1.0,
 ) -> go.Figure:
-    """Left: all the energy the country had, by source.  Right: the electricity it
-    generated, by source.  Both are stacked, so the height is the total."""
+    """Left: all the energy the country had, by source. Right: the electricity it."""
     fig = make_subplots(
         rows=1, cols=2,
         subplot_titles=(
@@ -122,13 +106,10 @@ def visual1_history_trajectory(
         ("pes_nuclear_toe", "Nuclear", "#A78BFA"),
         ("pes_renewables_toe", "Solar & wind", "#10B981"),
     ]
-    # A source the record never reports is left off the stack; a source that
-    # reports in some years is not -- an unreported year would otherwise be
-    # drawn as "that source supplied nothing".
+    # A source the record never reports is left off the stack
     present_pes = [(c, n, colr) for c, n, colr in pes_sources
                    if c in h_pes.columns and h_pes[c].notna().any()]
     # A stacked area has no way to show a gap, so the stack keeps only the years
-    # in which every source it draws has a reading.
     if present_pes:
         _cols = [c for c, _, _ in present_pes]
         h_pes = h_pes[h_pes[_cols].notna().all(axis=1)]
@@ -183,7 +164,7 @@ def visual1_history_trajectory(
     return _dark_theme(fig, height=390, legend_h=True, x_title=None)
 
 
-# ═══════════════════════ V2: the three supply paths ══════════════════════════
+# V2: the three supply paths
 
 def visual2_scenario_fans(
     hist: pd.DataFrame,
@@ -194,8 +175,7 @@ def visual2_scenario_fans(
     unit_elec: str = "GWh",
     factor_elec: float = 1.0,
 ) -> go.Figure:
-    """Left: total energy supply, right: electricity supply.  Both show the years we
-    were told about and the slow, planned and fast paths forward."""
+    """Left: total energy supply, right: electricity supply. Both show the years we."""
     fig = make_subplots(
         rows=1, cols=2,
         subplot_titles=(
@@ -286,7 +266,7 @@ def visual2_scenario_fans(
     return _dark_theme(fig, height=390, legend_h=True, x_title=None)
 
 
-# ═══════════════════════ V3: what the electricity is made of ═════════════════
+# V3: what the electricity is made of
 
 def visual3_technology_mix(
     tech_mix: pd.DataFrame,
@@ -295,8 +275,7 @@ def visual3_technology_mix(
     unit_elec: str = "GWh",
     factor_elec: float = 1.0,
 ) -> go.Figure:
-    """Stacked areas show which sources generate the power; the line on the right
-    axis shows how big a share is clean, next to the two agreed goals."""
+    """Stacked areas show which sources generate the power; the line on the right."""
     fig = make_subplots(specs=[[{"secondary_y": True}]])
 
     # The chosen path, with the years we were told about in front of it
@@ -340,8 +319,7 @@ def visual3_technology_mix(
         secondary_y=True,
     )
 
-    # The two agreed goals (labels on the left so they do not sit on top of the
-    # right-axis numbers or the last year on the bottom axis)
+    # The two agreed goals (labels on the left so they do not sit on top
     fig.add_hline(
         y=clean_target, line=dict(color="#10B981", width=1.8, dash="dot"),
         annotation_text=f"Clean goal ({clean_target:.0f}%)",
@@ -362,7 +340,7 @@ def visual3_technology_mix(
     return _dark_theme(fig, height=400, legend_h=True)
 
 
-# ═══════════════════════ V4: does supply cover demand ════════════════════════
+# V4: does supply cover demand
 
 def visual4_supply_vs_demand(
     adequacy_df: pd.DataFrame,
@@ -370,8 +348,7 @@ def visual4_supply_vs_demand(
     unit_elec: str = "GWh",
     factor_elec: float = 1.0,
 ) -> go.Figure:
-    """Electricity supply next to the demand it has to meet.  Where the blue line
-    is above the amber one, there is spare supply."""
+    """Electricity supply next to the demand it has to meet. Where the blue line."""
     fig = go.Figure()
 
     sub = adequacy_df[(adequacy_df["scenario"] == active_scenario) | (adequacy_df["scenario"] == "Actual")].copy()
@@ -406,7 +383,7 @@ def visual4_supply_vs_demand(
     return _dark_theme(fig, height=380, y_title=f"Electricity ({unit_elec})", legend_h=True)
 
 
-# ═══════════════════════ V5: where the supply comes from ═════════════════════
+# V5: where the supply comes from
 
 def visual5_domestic_vs_imports(
     security_df: pd.DataFrame,
@@ -414,8 +391,7 @@ def visual5_domestic_vs_imports(
     unit_energy: str = "TOE",
     factor_energy: float = 1.0,
 ) -> go.Figure:
-    """Stacked: how much energy was made at home and how much was bought from
-    abroad.  The line on the right axis is the imported share."""
+    """Stacked: how much energy was made at home and how much was bought from."""
     fig = make_subplots(specs=[[{"secondary_y": True}]])
 
     sub = security_df[(security_df["scenario"] == active_scenario) | (security_df["scenario"] == "Actual")].copy()
@@ -465,7 +441,7 @@ def visual5_domestic_vs_imports(
     return _dark_theme(fig, height=380, legend_h=True)
 
 
-# ═══════════════════════════ V6: how far to trust it ══════════════════════════
+# V6: how far to trust it
 
 # The plain words the reader sees instead of the engine's series and model names.
 _SERIES_WORDS = {
@@ -481,8 +457,7 @@ _MODEL_WORDS = {
 
 def visual6_reliability(table: Optional[pd.DataFrame],
                         train_end: int, test_end: int) -> go.Figure:
-    """Average error for each series and model, measured on the years the model
-    had not been shown.  A shorter bar is a better forecast."""
+    """Average error for each series and model, measured on the years the model."""
     if table is None or table.empty:
         fig = go.Figure()
         fig.add_annotation(text="No test results to show", x=0.5, y=0.5,

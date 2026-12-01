@@ -1,9 +1,6 @@
-# ---------- SQL queries for the energy dashboard ----------
-# All queries return raw base units: TOE, GWh, MW, BCF, t, USD.
-# The sidebar's unit selection is applied afterwards by core.units.
+# SQL queries for the energy dashboard All queries return raw base units: TOE, GWh
 
 # Fact renewable energy (Solar, Wind, Hydro, Coal, Gas, Nuclear, Demand, Capacity)
-# Joined on calendar_year with dim_year as per specification
 Q_RENEWABLE_ENERGY = """
 SELECT re.year_id, y.fiscal_year, re.calendar_year,
        re.capacity_mw,
@@ -25,9 +22,7 @@ JOIN dim_year y ON e.year_id = y.year_id
 ORDER BY y.calendar_year;
 """
 
-# Total territorial CO2 emissions, Pakistan 1999-2024 (tonnes) -- from the
-# dedicated country table (OWID), which supersedes the economic-indicators
-# co2 column wherever both report a year.
+# Total territorial CO2 emissions, Pakistan 1999-2024 (tonnes)
 Q_CO2 = """
 SELECT c.calendar_year, c.co2_emissions_t
 FROM fact_co2_emissions c
@@ -138,9 +133,7 @@ JOIN dim_energy_source s ON f.source_id = s.source_id
 ORDER BY y.calendar_year;
 """
 
-# ── Question 4 (forecasted energy demand) ───────────────────────────────────
-# Final energy demand by fuel/source -- the base for total, electricity and gas
-# demand history (TOE).  Reported 2002-2024.
+# Question 4 (forecasted energy demand) Final energy demand by fuel/source
 Q_FINAL_ENERGY_BY_SOURCE = """
 SELECT y.calendar_year, s.source_name, f.consumption_toe
 FROM fact_final_energy_consumption f

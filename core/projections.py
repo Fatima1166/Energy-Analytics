@@ -1,10 +1,4 @@
-"""
-core/projections.py -- scenario projection engine.
-
-Works in the storage base units (GWh, MW, t CO2, Million USD); conversion to a
-display unit happens at render time via core.units.
-Emission factors are tCO2/MWh, so CO2_t = gen_GWh * 1000 * emission_factor.
-"""
+"""scenario projection engine."""
 
 from __future__ import annotations
 
@@ -28,12 +22,7 @@ def _num(value) -> float:
 
 
 def _read(value) -> float:
-    """History reading: a number the source wrote, else NaN.
-
-    A NULL cell means the year was never reported.  Turning it into 0.0 would
-    print "solar generated nothing in 1999", which is a claim the record does
-    not make -- 0 is a reading, absence is not.
-    """
+    """History reading: a number the source wrote, else NaN."""
     try:
         out = float(value)
     except (TypeError, ValueError):
@@ -69,21 +58,14 @@ def project_renewable(
     demand_growth: float = 2.5,
     emission_factors: dict = None,
 ) -> pd.DataFrame:
-    """
-    Project renewable and fossil generation from the last historical year
-    (FY2025-26 for generation in the current dump) to `end_year`. Returns both Actual and Projected rows, all in base
-    units: generation in GWh, capacity in MW, CO2 in tonnes, savings in M USD.
-    """
+    """Project renewable and fossil generation from the last historical year."""
     ef = emission_factors if emission_factors else EMISSION_FACTORS
     df_sorted = df.copy().sort_values("calendar_year")
 
     last = df_sorted.iloc[-1]
     last_year = int(last["calendar_year"])
 
-    # ---------------- Historical rows (base units) ----------------
-    # A column the whole table leaves NULL (other renewables) is not a source we
-    # can require; it is dropped from the "which parts should be here" test
-    # first, so only genuinely partly-reported years get blanked.
+    # Historical rows (base units) A column the whole table leaves NULL (other renewables) is not a source we can require
     present_cols = {c for c in ("gen_solar_gwh", "gen_wind_gwh", "gen_hydro_gwh",
                                  "gen_other_renewables_gwh", "gen_coal_gwh",
                                  "gen_gas_gwh", "gen_nuclear_gwh")
@@ -137,25 +119,21 @@ def project_renewable(
             "fossil_avoided_gwh": 0.0,
             "co2_avoided_t": 0.0,
             "lng_savings_musd": 0.0,
-            # "Actual" is reserved for a year that reported everything it is
-            # asked to show; an unreported year is tagged "Missing" so charts
-            # skip it instead of drawing a generated zero.
+            # "Actual" is reserved for a year that reported everything it is asked to show
             "data_type": "Actual" if complete else "Missing",
         })
 
     if not hist_rows:
         return pd.DataFrame()
 
-    # ---------------- Growth configuration ----------------
+    # Growth configuration
     sc_conf = SCENARIOS.get(scenario, SCENARIOS["Accelerated"])
     g_solar = custom_growth if custom_growth is not None else sc_conf["solar"]
     g_wind = custom_growth if custom_growth is not None else sc_conf["wind"]
     g_hydro = sc_conf.get("hydro", 2.0)
     g_other = sc_conf.get("other", 2.0)
 
-    # Each trajectory starts from the last year that genuinely reported the
-    # number, and the year travels with it -- an unreported 2024 does not turn
-    # into a 2024 zero that the forecast then grows.
+    # Each trajectory starts from the last year that genuinely reported the number
     base_solar, _ = _last_known(hist_rows, "solar_gwh")
     base_wind, _ = _last_known(hist_rows, "wind_gwh")
     base_hydro, _ = _last_known(hist_rows, "hydro_gwh")
@@ -166,7 +144,7 @@ def project_renewable(
     base_re_cap_ref = _sum_known([base_solar, base_wind, base_hydro])
     n_base = max(last_year - base_dem_year, 0)
 
-    # ---------------- Projected rows ----------------
+    # Projected rows
     proj_rows = []
     for yr in range(last_year + 1, end_year + 1):
         n = yr - last_year
@@ -237,13 +215,7 @@ def compare_all_scenarios(
     custom_growth_map: dict = None,
     emission_factors: dict = None,
 ) -> pd.DataFrame:
-    """
-    Comparison table of all five scenarios at `target_year`.
-
-    Metrics (base units):
-        RE Share (%), RE Generation (GWh), Fossil Avoided (GWh),
-        CO2 Emissions (t), CO2 Emissions Avoided (t), LNG Savings ($M)
-    """
+    """Comparison table of all five scenarios at `target_year`."""
     records = []
     for sc_name, conf in SCENARIOS.items():
         g_val = custom_growth_map.get(sc_name) if custom_growth_map else None
@@ -291,9 +263,7 @@ def compare_all_scenarios(
     return comp_df
 
 
-# ---------------------------------------------------------------------------
 # Extending the historical-only visuals (4, 5 and 6) up to `end_year`
-# ---------------------------------------------------------------------------
 CAPACITY_GROWTH_KEY = {
     "solar": "solar",
     "wind": "wind",
@@ -318,10 +288,7 @@ def _scenario_rates(scenario: str, custom_growth: float = None) -> dict:
 def project_renewable_capacity(cap_df: pd.DataFrame, scenario: str = "Accelerated",
                                custom_growth: float = None,
                                end_year: int = 2035) -> pd.DataFrame:
-    """
-    Extend `fact_renewable_capacity` (per source) from its last actual year to
-    `end_year`, using the scenario growth rate for each source.
-    """
+    """Extend `fact_renewable_capacity` (per source) from its last actual year to."""
     if cap_df is None or cap_df.empty:
         return pd.DataFrame(columns=CAPACITY_COLUMNS)
 
@@ -329,8 +296,7 @@ def project_renewable_capacity(cap_df: pd.DataFrame, scenario: str = "Accelerate
     df["calendar_year"] = pd.to_numeric(df["calendar_year"], errors="coerce")
     df = df.dropna(subset=["calendar_year"])
     df["calendar_year"] = df["calendar_year"].astype(int)
-    # A NULL capacity stays NULL: filling it with 0.0 reads back as "this source
-    # had no plant installed that year", which the record does not say.
+    # A NULL capacity stays NULL: filling it with 0.0 reads back as "this source had no
     df["installed_capacity_mw"] = pd.to_numeric(
         df["installed_capacity_mw"], errors="coerce")
 

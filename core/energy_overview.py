@@ -1,13 +1,4 @@
-"""
-core/energy_overview.py -- engine for the landing "Energy Overview" home
-dashboard: headline snapshot values, supply/demand history, the latest-year
-primary fuel mix and the CO2 record.
-
-Pure pandas/numpy -- no Streamlit, no MySQL.  The page fetches the frames via
-config.database.run_query and passes them in.  All values are returned in the
-base units documented in core/units.py (TOE, GWh, tonnes); display conversion
-happens at render time.
-"""
+"""engine for the landing "Energy Overview" home."""
 
 from __future__ import annotations
 
@@ -31,12 +22,7 @@ def _year_frame(df: pd.DataFrame, cols: list) -> pd.DataFrame:
 
 
 def supply_demand_history(overview_df: pd.DataFrame) -> pd.DataFrame:
-    """year, total_primary_supply_toe, total_final_consumption_toe, gap_toe.
-
-    Power BI style blank -- every reported year stays in the frame even if a
-    metric column is NaN, so the chart can render a line break instead of
-    silently dropping that year from the x-axis.
-    """
+    """year, total_primary_supply_toe, total_final_consumption_toe, gap_toe."""
     h = _year_frame(
         overview_df,
         ["total_primary_supply_toe", "total_final_consumption_toe"])
@@ -48,13 +34,7 @@ def supply_demand_history(overview_df: pd.DataFrame) -> pd.DataFrame:
 
 def co2_history(econ_df: pd.DataFrame,
                 co2_df: Optional[pd.DataFrame] = None) -> pd.DataFrame:
-    """year + co2_emissions_tonnes for every reported year (NaN preserved).
-
-    The dedicated country table (fact_co2_emissions, passed as co2_df) is the
-    authoritative CO2 series and covers every reported year; the economic
-    frame's co2 column is used only when that table is missing entirely.
-    Neither is filled or interpolated -- an unreported year stays a blank.
-    """
+    """year + co2_emissions_tonnes for every reported year (NaN preserved)."""
     c = _year_frame(co2_df, ["co2_emissions_t"]).rename(
         columns={"co2_emissions_t": "co2_emissions_tonnes"})
     if not c.empty:
@@ -69,8 +49,7 @@ def generation_history(gen_df: pd.DataFrame) -> pd.DataFrame:
 
 
 def fuel_mix_latest(ps_df: pd.DataFrame) -> pd.DataFrame:
-    """Latest year with source detail: (source_name, supply_toe, share_pct),
-    ranked by size.  Sources reporting zero/NaN supply for that year are cut."""
+    """Latest year with source detail: (source_name, supply_toe, share_pct)."""
     if ps_df is None or ps_df.empty:
         return pd.DataFrame()
     d = ps_df.copy()
@@ -94,16 +73,7 @@ def fuel_mix_latest(ps_df: pd.DataFrame) -> pd.DataFrame:
 
 def headline_snapshot(overview_df, gen_df, re_df, econ_df,
                       co2_df=None) -> dict:
-    """Latest reported values (+ a decade-earlier twin) for the KPI strip.
-
-    Keys: year, supply_toe, demand_toe, generation_gwh, co2_t, re_share_pct
-    and *_then counterparts with the year they belong to.
-
-    Every card shows the LATEST year its own metric has data for in the
-    database -- so when a new year is inserted (e.g. 2025), every card
-    automatically picks it up without any code change.  Each card wears its
-    own year label so the reader always knows which year the number is from.
-    """
+    """Latest reported values (+ a decade-earlier twin) for the KPI strip."""
     sd = supply_demand_history(overview_df)
     g = _year_frame(gen_df, ["generation_gwh"])
     c = co2_history(econ_df, co2_df)

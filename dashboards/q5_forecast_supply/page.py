@@ -1,22 +1,4 @@
-"""
-Forecasted Energy Supply dashboard (Question 5).
-
-Question 5 asks what energy supply will be, so this page keeps only what that
-answer needs:
-
-  1. Sidebar    -- which scenarios to draw, and how far ahead to forecast
-  2. KPI cards  -- supply now, supply at the horizon, and whether it covers demand
-  3. Visuals    -- where supply has been, the three paths to the horizon, what the
-                   supply is made of, whether it keeps up with demand, where it
-                   comes from, and how far the forecast can be trusted
-
-Two things are deliberately not here.  How much demand there will be is Question
-4's answer; this page does not refit it, it only carries the last measured demand
-forward at a flat 4.8% a year as the line supply is measured against.  And
-installed plant capacity (MW) is a build-plan number rather than a supply, so it
-gets no card and no chart.  The model is fitted on the whole record with the
-data-driven defaults, so there are no fitting knobs to turn.
-"""
+"""Forecasted Energy Supply dashboard (Question 5)."""
 
 from __future__ import annotations
 
@@ -45,6 +27,7 @@ from core.supply_forecast import (
 )
 from core.unit_slicer import get_units
 from core.units import display_factor, fmt
+from core.reporting import record_chart, record_filters, record_kpi, record_table, scale_frame
 from core.year_filter import get_year_filter, filter_predicted_df
 
 from .charts import (
@@ -66,8 +49,7 @@ STATUS_WORDS = {
     "Capacity Trap Burden": "More built than needed",
 }
 
-# Balanced fixed height and bottom-anchored details so every card in the row
-# aligns strictly along the bottom edge.
+# Balanced fixed height and bottom-anchored details so every card in the row aligns
 _CARD_CSS = """
 <style>
   .kpi-balance.q5-kpi {
@@ -87,7 +69,7 @@ _CARD_CSS = """
 """
 
 
-# --- Sidebar controls ---
+# Sidebar controls
 
 def _recent_gdp_growth(econ_df: pd.DataFrame) -> float:
     """Median real GDP growth of the last ten reported years, as a %."""
@@ -129,7 +111,7 @@ def sidebar() -> None:
     st.sidebar.divider()
 
 
-# --- KPI Card UI ---
+# KPI Card UI
 
 def _kpi_card(code: str, title: str, value: str, unit: str, rows: list,
               accent: str = "#00A6FB", icon_name: str = "supply",
@@ -172,7 +154,7 @@ def _kpi_card(code: str, title: str, value: str, unit: str, rows: list,
 """
 
 
-# --- Small readers --
+# Small readers
 
 def _num(value, default: float = 0.0) -> float:
     try:
@@ -217,12 +199,7 @@ def _forecast_value(forecast: pd.DataFrame, series: str, scenario: str, year: in
 
 
 def _last_reported(frame: pd.DataFrame, col: str):
-    """(value, year) from the most recent year that actually reported `col`.
-
-    Rule 4: the card wears the year its number really came from.  When no year
-    has a reading the value stays NaN (rendered '--') and the year is 0, so the
-    page never prints a make-believe 0 under a year that gave nothing.
-    """
+    """(value, year) from the most recent year that actually reported `col`."""
     if frame is None or frame.empty or col not in frame.columns:
         return float("nan"), 0
     series = pd.to_numeric(frame[col], errors="coerce")
@@ -240,7 +217,7 @@ def _year_phrase(year: int, base_value: float) -> str:
     return "no reading"
 
 
-# --- Main Dashboard Render ---
+# Main Dashboard Render
 
 def render() -> None:
     """Renders the Forecasted Energy Supply dashboard."""
@@ -278,8 +255,7 @@ def render() -> None:
     unit_elec = units.get("electricity", "GWh")
     factor_elec = display_factor("electricity", unit_elec)
 
-    # The numbers the three cards read: supply now, supply at the horizon, and
-    # whether that supply covers demand.
+    # The numbers the three cards read: supply now, supply at the horizon, and whether
     hist = filter_predicted_df(data["history"])
     forecast = data["forecast"]
     adequacy = data["adequacy"]
@@ -288,8 +264,6 @@ def render() -> None:
         st.stop()
 
     # Each card wears the year its own series last reported, so a supply number
-    # and a generation number never wear the same label when their data years
-    # differ, and neither prints a 0 for a year that gave no reading.
     tpes_base_now, tpes_year = _last_reported(hist, "tpes_toe")
     gen_base_now, gen_year = _last_reported(hist, "gen_total_gwh")
     years_ahead = max(horizon - gen_year, 1) if gen_year else 1
@@ -375,39 +349,38 @@ def render() -> None:
         ),
     ]
 
-    # Four slots like every other KPI strip, but only three cards go in it, so the
-    # fourth slot stays blank and each card keeps the width of a four-up row.
+    # Four slots like every other KPI strip, but only three cards go in it
     st.markdown(_CARD_CSS, unsafe_allow_html=True)
     for column, card in zip(st.columns(4), cards):
         column.markdown(card, unsafe_allow_html=True)
 
     st.markdown("<div style='height:16px;'></div>", unsafe_allow_html=True)
 
-    # --- Visual 1: what supply has actually done ---
+    # Visual 1: what supply has actually done
     st.markdown(
         section_title("Visual 1 – Supply so far", "chart",
                       badge=f"up to {HISTORY_END}"),
         unsafe_allow_html=True)
     st.caption("Energy the country had each year, by source, and the electricity it generated.")
-    st.plotly_chart(
-        visual1_history_trajectory(hist=hist, unit_energy=unit_energy,
-                                   factor_energy=factor_energy,
-                                   unit_elec=unit_elec, factor_elec=factor_elec),
-        use_container_width=True, config=_CHART_CONFIG)
+    fig1 = visual1_history_trajectory(hist=hist, unit_energy=unit_energy,
+                                      factor_energy=factor_energy,
+                                      unit_elec=unit_elec, factor_elec=factor_elec)
+    record_chart("Supply History by Source", fig1, f"Primary supply ({unit_energy}) and electricity generated ({unit_elec})")
+    st.plotly_chart(fig1, use_container_width=True, config=_CHART_CONFIG)
 
-    # --- Visual 2: the forecast itself ---
+    # Visual 2: the forecast itself
     st.markdown(
         section_title(f"Visual 2 – Three ways supply can go", "scenario",
                       badge=f"{HISTORY_END + 1}–{horizon} · {', '.join(scenarios)}"),
         unsafe_allow_html=True)
     st.caption(f"Supply so far, then three paths to {horizon}: slow, planned and fast. The dashed part is the model's guess.")
-    st.plotly_chart(
-        visual2_scenario_fans(hist=hist, forecast=forecast, scenarios=scenarios,
-                              unit_energy=unit_energy, factor_energy=factor_energy,
-                              unit_elec=unit_elec, factor_elec=factor_elec),
-        use_container_width=True, config=_CHART_CONFIG)
+    fig2 = visual2_scenario_fans(hist=hist, forecast=forecast, scenarios=scenarios,
+                                 unit_energy=unit_energy, factor_energy=factor_energy,
+                                 unit_elec=unit_elec, factor_elec=factor_elec)
+    record_chart(f"Supply Forecast Scenarios to {horizon}", fig2, f"Low / Base / High supply trajectories ({unit_energy}, {unit_elec})")
+    st.plotly_chart(fig2, use_container_width=True, config=_CHART_CONFIG)
 
-    # --- Visuals 3 and 4: what the electricity is made of, and does it cover demand ---
+    # Visuals 3 and 4: what the electricity is made of, and does it cover demand
     mix_col, cover_col = st.columns(2)
 
     with mix_col:
@@ -416,12 +389,12 @@ def render() -> None:
                           badge=f"{active_sc} to {horizon}"),
             unsafe_allow_html=True)
         st.caption(f"Which sources generate the power, and the clean share next to the {clean_target_pct:.0f}% and 30% goals.")
-        st.plotly_chart(
-            visual3_technology_mix(tech_mix=data["tech_mix"],
-                                   active_scenario=active_sc,
-                                   clean_target=clean_target_pct,
-                                   unit_elec=unit_elec, factor_elec=factor_elec),
-            use_container_width=True, config=_CHART_CONFIG)
+        fig3 = visual3_technology_mix(tech_mix=data["tech_mix"],
+                                      active_scenario=active_sc,
+                                      clean_target=clean_target_pct,
+                                      unit_elec=unit_elec, factor_elec=factor_elec)
+        record_chart(f"Electricity Supply Technology Mix ({active_sc})", fig3, f"Generation by technology ({unit_elec})")
+        st.plotly_chart(fig3, use_container_width=True, config=_CHART_CONFIG)
 
     with cover_col:
         st.markdown(
@@ -429,12 +402,12 @@ def render() -> None:
                           badge=f"{active_sc} to {horizon}"),
             unsafe_allow_html=True)
         st.caption("Blue is the electricity supply, amber is the demand. The shaded part is spare supply.")
-        st.plotly_chart(
-            visual4_supply_vs_demand(adequacy_df=adequacy, active_scenario=active_sc,
-                                     unit_elec=unit_elec, factor_elec=factor_elec),
-            use_container_width=True, config=_CHART_CONFIG)
+        fig4 = visual4_supply_vs_demand(adequacy_df=adequacy, active_scenario=active_sc,
+                                        unit_elec=unit_elec, factor_elec=factor_elec)
+        record_chart("Supply Adequacy vs Demand", fig4, f"Projected supply vs demand ({unit_elec})")
+        st.plotly_chart(fig4, use_container_width=True, config=_CHART_CONFIG)
 
-    # --- Visuals 5 and 6: where it comes from, and how far to trust the guess ---
+    # Visuals 5 and 6: where it comes from, and how far to trust the guess
     tests = data["backtest"]
     train_end = int(tests.get("train_end", HISTORY_END - 4))
     test_end = int(tests.get("test_end", HISTORY_END))
@@ -447,12 +420,12 @@ def render() -> None:
                           badge=f"{active_sc} to {horizon}"),
             unsafe_allow_html=True)
         st.caption("Energy made at home and energy bought from abroad, with the imported share.")
-        st.plotly_chart(
-            visual5_domestic_vs_imports(security_df=data["security"],
-                                        active_scenario=active_sc,
-                                        unit_energy=unit_energy,
-                                        factor_energy=factor_energy),
-            use_container_width=True, config=_CHART_CONFIG)
+        fig5 = visual5_domestic_vs_imports(security_df=data["security"],
+                                           active_scenario=active_sc,
+                                           unit_energy=unit_energy,
+                                           factor_energy=factor_energy)
+        record_chart("Domestic Supply vs Imports", fig5, f"Domestic vs imported energy ({unit_energy})")
+        st.plotly_chart(fig5, use_container_width=True, config=_CHART_CONFIG)
 
     with trust_col:
         st.markdown(
@@ -460,11 +433,11 @@ def render() -> None:
                           badge=f"tested on {train_end + 1}–{test_end}"),
             unsafe_allow_html=True)
         st.caption("Both models guessed four years they had not been shown. A shorter bar means a better guess.")
-        st.plotly_chart(
-            visual6_reliability(tests.get("table"), train_end, test_end),
-            use_container_width=True, config=_CHART_CONFIG)
+        fig6 = visual6_reliability(tests.get("table"), train_end, test_end)
+        record_chart("Supply Forecast Backtest Reliability", fig6, f"Hold-out test error ({train_end + 1}-{test_end})")
+        st.plotly_chart(fig6, use_container_width=True, config=_CHART_CONFIG)
 
-    # ---- Bottom line ----
+    # Bottom line
     line1 = (f"In the {active_sc} case, {horizon} supply of "
              f"{fmt(supply_next, 0)} {unit_elec} covers demand of "
              f"{fmt(demand_next, 0)} {unit_elec} — a {margin_pct:+.1f}% spare "
@@ -473,3 +446,50 @@ def render() -> None:
              f"that sits idle. This case lands at {margin_pct:+.1f}%, rated "
              f"{status_word.lower()}.")
     st.markdown(conclusion_card([line1, line2]), unsafe_allow_html=True)
+
+    # Record filters, KPIs, and unit-converted export datasets
+    record_filters({"Scenarios": ", ".join(scenarios), "Forecast Horizon": str(horizon), "Active Case": active_sc})
+    record_kpi(f"Primary Energy Supply ({tpes_year})", fmt(tpes_now, energy_decimals), unit_energy, f"{horizon}: {fmt(tpes_next, energy_decimals)} ({_signed(tpes_change, '%')})")
+    record_kpi(f"Electricity Generation ({gen_year})", fmt(gen_now, elec_decimals), unit_elec, f"{horizon}: {fmt(gen_next, elec_decimals)} ({_signed(gen_change, '%')})")
+    record_kpi(f"Reserve Margin ({horizon})", f"{margin_pct:+.1f}", "% over demand", f"{status_word} (Supply {fmt(supply_next, 0)} vs Demand {fmt(demand_next, 0)} {unit_elec})")
+
+    record_table(
+        "Supply History",
+        scale_frame(hist, {
+            "tpes_toe": (f"Primary Supply ({unit_energy})", factor_energy),
+            "domestic_toe": (f"Domestic Supply ({unit_energy})", factor_energy),
+            "imports_toe": (f"Imports ({unit_energy})", factor_energy),
+            "import_share_pct": ("Import Share (%)", 1.0),
+            "gen_total_gwh": (f"Total Generation ({unit_elec})", factor_elec),
+            "clean_share_pct": ("Clean Share (%)", 1.0),
+        }, {"calendar_year": "Year"}),
+        unit_note=f"{unit_energy}, {unit_elec}",
+    )
+    if adequacy is not None and not adequacy.empty:
+        record_table(
+            "Supply Adequacy",
+            scale_frame(adequacy[adequacy["calendar_year"] <= horizon], {
+                "supply_gwh": (f"Supply ({unit_elec})", factor_elec),
+                "demand_gwh": (f"Demand ({unit_elec})", factor_elec),
+                "reserve_margin_gwh": (f"Reserve Margin ({unit_elec})", factor_elec),
+                "reserve_margin_pct": ("Reserve Margin (%)", 1.0),
+            }, {"calendar_year": "Year", "scenario": "Scenario", "adequacy_status": "Status"}),
+            unit_note=unit_elec,
+        )
+    if forecast is not None and not forecast.empty:
+        fc_tpes = forecast[(forecast["series"] == "tpes_toe") & (forecast["calendar_year"] <= horizon)]
+        fc_gen = forecast[(forecast["series"] == "gen_total_gwh") & (forecast["calendar_year"] <= horizon)]
+        if not fc_tpes.empty:
+            record_table(
+                "TPES Forecast",
+                scale_frame(fc_tpes, {"value": (f"TPES ({unit_energy})", factor_energy), "growth_pct": ("Growth (%/yr)", 1.0)},
+                            {"calendar_year": "Year", "scenario": "Scenario", "provenance": "Provenance"}),
+                unit_note=unit_energy,
+            )
+        if not fc_gen.empty:
+            record_table(
+                "Generation Forecast",
+                scale_frame(fc_gen, {"value": (f"Generation ({unit_elec})", factor_elec), "growth_pct": ("Growth (%/yr)", 1.0)},
+                            {"calendar_year": "Year", "scenario": "Scenario", "provenance": "Provenance"}),
+                unit_note=unit_elec,
+            )
