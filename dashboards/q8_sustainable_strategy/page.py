@@ -35,6 +35,7 @@ from core.sustainability_engine import (
 from core.unit_slicer import get_units
 from core.units import display_factor, fmt
 from core.reporting import record_chart, record_filters, record_kpi, record_table, scale_frame
+from core.timeline import bind_horizon_slider, history_end, projection_year
 from core.year_filter import get_year_filter, filter_predicted_df
 
 from .charts import (
@@ -49,10 +50,7 @@ from .config import (
     BLUE,
     BUDGET_RANGE,
     DEFAULT_BUDGET_BN,
-    DEFAULT_EVAL_YEAR,
-    DEFAULT_HORIZON,
     GREEN,
-    HORIZON_RANGE,
     PILLAR_WORDS,
     PRESET_ORDER,
     RED,
@@ -137,15 +135,17 @@ def sidebar() -> None:
                                DEFAULT_BUDGET_BN, 0.5, key="q8_budget",
                                help="Yearly USD bn the plan may commit.  Options are "
                                     "paid for best-value-first until this runs out.")
-    horizon = st.sidebar.slider("Plan up to", *HORIZON_RANGE, DEFAULT_HORIZON,
-                                key="q8_horizon")
+    horizon = bind_horizon_slider(
+        "Plan up to", "q8_horizon",
+        help="The year the plan is read at. It moves forward when a new year is saved.",
+    )
 
     st.session_state[FILTERS_KEY] = {
         "preset": preset,
         "weights": preset_weights(preset),
         "budget_bn": float(budget),
         "horizon": int(horizon),
-        "eval_year": int(DEFAULT_EVAL_YEAR),
+        "eval_year": int(history_end()),
     }
     st.sidebar.divider()
 
@@ -230,8 +230,8 @@ def render() -> None:
     flt = st.session_state.get(FILTERS_KEY, {})
     weights = flt.get("weights", preset_weights(PRESET_ORDER[0]))
     budget = flt.get("budget_bn", DEFAULT_BUDGET_BN)
-    horizon = flt.get("horizon", DEFAULT_HORIZON)
-    base_year = flt.get("eval_year", DEFAULT_EVAL_YEAR)
+    horizon = flt.get("horizon", projection_year())
+    base_year = flt.get("eval_year", history_end())
     preset = flt.get("preset", PRESET_ORDER[0])
 
     ind = build_indicator_frame(

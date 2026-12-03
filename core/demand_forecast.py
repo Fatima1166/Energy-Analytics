@@ -29,14 +29,12 @@ HORIZON = 2035                # default, updated dynamically below
 
 # Dynamic year calculation based on database content
 def _get_dynamic_years():
-    """Get latest year from database and compute forecast horizon dynamically."""
+    """Latest reported year, and the projection year 11 years after it."""
     try:
-        from core.data_entry import get_latest_year
-        latest = get_latest_year()
-        horizon = latest + 10  # 10-year forecast horizon
-        return latest, latest + 1, horizon
+        from core.timeline import projection_year, reported_latest
+        latest = reported_latest()
+        return latest, latest + 1, projection_year(latest)
     except Exception:
-        # Fallback to hardcoded values if DB not accessible
         return 2024, 2025, 2035
 
 # Update constants dynamically
@@ -382,8 +380,10 @@ def _window(hist: pd.DataFrame, calib_start: int, calib_end: int) -> pd.DataFram
 
 def fit_trend_model(hist: pd.DataFrame, key: str,
                     calib_start: int = DEFAULT_CALIB_START,
-                    calib_end: int = HISTORY_END) -> dict:
+                    calib_end: Optional[int] = None) -> dict:
     """Log-linear trend with a break dummy: ``ln(demand) = b0 + b1*year + b2*D``."""
+    if calib_end is None:
+        calib_end = HISTORY_END
     spec = series_spec(key)
     frame = _window(hist, calib_start, calib_end)
     break_year = detect_break(hist, key)
@@ -428,8 +428,10 @@ def fit_trend_model(hist: pd.DataFrame, key: str,
 
 def fit_driver_model(hist: pd.DataFrame, key: str,
                      calib_start: int = DEFAULT_CALIB_START,
-                     calib_end: int = HISTORY_END) -> dict:
+                     calib_end: Optional[int] = None) -> dict:
     """Demand-driver model (objective 3)."""
+    if calib_end is None:
+        calib_end = HISTORY_END
     spec = series_spec(key)
     frame = _window(hist, calib_start, calib_end)
     break_year = detect_break(hist, key)
@@ -518,9 +520,11 @@ def fit_driver_model(hist: pd.DataFrame, key: str,
 
 def driver_table(hist: pd.DataFrame,
                  calib_start: int = DEFAULT_CALIB_START,
-                 calib_end: int = HISTORY_END,
+                 calib_end: Optional[int] = None,
                  keys: Optional[Iterable[str]] = None) -> pd.DataFrame:
     """One row per demand series with the driver diagnostics."""
+    if calib_end is None:
+        calib_end = HISTORY_END
     keys = list(keys or HISTORY_SERIES_KEYS)
     rows = []
     for key in keys:
@@ -545,8 +549,10 @@ def driver_table(hist: pd.DataFrame,
 
 def decompose_growth(hist: pd.DataFrame, key: str,
                      calib_start: int = DEFAULT_CALIB_START,
-                     calib_end: int = HISTORY_END) -> pd.DataFrame:
+                     calib_end: Optional[int] = None) -> pd.DataFrame:
     """``g = eps * (g_realGDP - g_population) + g_population + residual``."""
+    if calib_end is None:
+        calib_end = HISTORY_END
     model = fit_driver_model(hist, key, calib_start, calib_end)
     frame = _window(hist, calib_start, calib_end)
     empty = pd.DataFrame(columns=["calendar_year", "income_pp", "pop_pp",
@@ -581,8 +587,10 @@ def decompose_growth(hist: pd.DataFrame, key: str,
 
 def population_growth(hist: pd.DataFrame,
                       calib_start: int = DEFAULT_CALIB_START,
-                      calib_end: int = HISTORY_END) -> float:
+                      calib_end: Optional[int] = None) -> float:
     """Population CAGR (%) over the calibration window."""
+    if calib_end is None:
+        calib_end = HISTORY_END
     frame = _window(hist, calib_start, calib_end)
     pop = _column_series(frame, "population").dropna()
     years_col = frame.loc[pop.index, "calendar_year"] if len(pop) else pd.Series(dtype=int)
@@ -598,10 +606,14 @@ def scenario_growth(model: dict,
                     base_gdp_growth: float = DEFAULT_BASE_GDP_GROWTH,
                     spread: float = DEFAULT_SCENARIO_SPREAD,
                     pop_growth: float = POPULATION_FALLBACK,
-                    horizon: int = HORIZON,
-                    start_year: int = FORECAST_START,
+                    horizon: Optional[int] = None,
+                    start_year: Optional[int] = None,
                     model_choice: str = "Driver") -> Dict[str, dict]:
     """Annual demand growth (%) each scenario implies, per year."""
+    if horizon is None:
+        horizon = HORIZON
+    if start_year is None:
+        start_year = FORECAST_START
     eps = model.get("elasticity_income", float("nan"))
     residual = _num(model.get("residual_pct"), 0.0)
     trend_growth = _num(model.get("trend_growth_pct"), float("nan"))
@@ -654,9 +666,13 @@ def scenario_growth(model: dict,
 
 def forecast_series(hist: pd.DataFrame, key: str,
                     grows: Dict[str, dict],
-                    horizon: int = HORIZON,
-                    start_year: int = FORECAST_START) -> pd.DataFrame:
+                    horizon: Optional[int] = None,
+                    start_year: Optional[int] = None) -> pd.DataFrame:
     """Low / Base / High paths for one series, compounded from the last reported."""
+    if horizon is None:
+        horizon = HORIZON
+    if start_year is None:
+        start_year = FORECAST_START
     anchor_year, anchor_value = last_actual(hist, key)
     empty = pd.DataFrame(columns=["calendar_year", "series", "scenario", "value",
                                   "growth_pct", "provenance"])
@@ -681,8 +697,10 @@ def forecast_series(hist: pd.DataFrame, key: str,
 
 
 def forecast_band(hist: pd.DataFrame, key: str,
-                  grows: Dict[str, dict], horizon: int = HORIZON) -> pd.DataFrame:
+                  grows: Dict[str, dict], horizon: Optional[int] = None) -> pd.DataFrame:
     """Wide frame ``calendar_year, Low, Base, High`` for a fan chart."""
+    if horizon is None:
+        horizon = HORIZON
     path = forecast_series(hist, key, grows, horizon)
     if path.empty:
         return pd.DataFrame(columns=["calendar_year", "Low", "Base", "High"])
@@ -695,8 +713,10 @@ def forecast_band(hist: pd.DataFrame, key: str,
 
 
 def horizon_values(hist: pd.DataFrame, key: str, grows: Dict[str, dict],
-                   horizon: int = HORIZON) -> Dict[str, float]:
+                   horizon: Optional[int] = None) -> Dict[str, float]:
     """``{scenario: value at the horizon}``."""
+    if horizon is None:
+        horizon = HORIZON
     path = forecast_series(hist, key, grows, horizon)
     if path.empty:
         return {}
@@ -709,9 +729,13 @@ def horizon_values(hist: pd.DataFrame, key: str, grows: Dict[str, dict],
 
 def backtest(hist: pd.DataFrame, key: str,
              calib_start: int = DEFAULT_CALIB_START,
-             train_end: int = BACKTEST_TRAIN_END,
-             test_end: int = HISTORY_END) -> dict:
+             train_end: Optional[int] = None,
+             test_end: Optional[int] = None) -> dict:
     """Validate both models for one series."""
+    if train_end is None:
+        train_end = BACKTEST_TRAIN_END
+    if test_end is None:
+        test_end = HISTORY_END
     spec = series_spec(key)
     metric_cols = ["series", "model", "window", "mape", "rmse", "r2", "bias", "n"]
     if hist is None or hist.empty or spec["column"] not in hist.columns:
@@ -833,9 +857,13 @@ def backtest(hist: pd.DataFrame, key: str,
 def backtest_all(hist: pd.DataFrame,
                  keys: Optional[Iterable[str]] = None,
                  calib_start: int = DEFAULT_CALIB_START,
-                 train_end: int = BACKTEST_TRAIN_END,
-                 test_end: int = HISTORY_END) -> dict:
+                 train_end: Optional[int] = None,
+                 test_end: Optional[int] = None) -> dict:
     """Backtest every series; pooled metrics plus per-series predictions."""
+    if train_end is None:
+        train_end = BACKTEST_TRAIN_END
+    if test_end is None:
+        test_end = HISTORY_END
     keys = list(keys or HISTORY_SERIES_KEYS)
     metrics, predictions = [], []
     for key in keys:
@@ -907,10 +935,14 @@ def _share_projection(shares: pd.DataFrame, calib_start: int, horizon: int,
 def project_composition(comp_df: pd.DataFrame, key_col: str, value_col: str,
                         grows: Dict[str, dict],
                         calib_start: int = DEFAULT_CALIB_START,
-                        horizon: int = HORIZON,
-                        base_year: int = HISTORY_END,
+                        horizon: Optional[int] = None,
+                        base_year: Optional[int] = None,
                         min_share: float = MIN_SHARE) -> dict:
     """Sector or province demand to the horizon."""
+    if horizon is None:
+        horizon = HORIZON
+    if base_year is None:
+        base_year = HISTORY_END
     empty = pd.DataFrame(columns=["calendar_year", "key", "value", "share",
                                   "scenario", "provenance"])
     blank = {"history": empty, "projection": empty, "shares": empty,
@@ -991,8 +1023,10 @@ def build_supply_gap(primary_df: pd.DataFrame,
                      gas_df: pd.DataFrame,
                      demand_forecast: pd.DataFrame,
                      calib_start: int = DEFAULT_CALIB_START,
-                     horizon: int = HORIZON) -> dict:
+                     horizon: Optional[int] = None) -> dict:
     """Supply-demand gap and import dependency to the horizon."""
+    if horizon is None:
+        horizon = HORIZON
     result = {"total": pd.DataFrame(), "imports": pd.DataFrame(),
               "last_supply_year": None, "supply_cagr_pct": float("nan"),
               "last_gas_year": None, "last_elec_import_year": None}
@@ -1159,9 +1193,11 @@ def kpi_readings(models: Dict[str, dict],
                  grows: Dict[str, Dict[str, dict]],
                  gap: dict,
                  hist: pd.DataFrame,
-                 horizon: int = HORIZON,
+                 horizon: Optional[int] = None,
                  base_scenario: str = "Base") -> Dict[str, dict]:
     """The headline numbers: demand now and at the horizon (total and electricity)."""
+    if horizon is None:
+        horizon = HORIZON
     out: Dict[str, dict] = {}
 
     for key in ("total_final", "elec_grid"):
@@ -1251,11 +1287,13 @@ def build_dashboard_data(fuel_df: pd.DataFrame,
                          province_df: pd.DataFrame,
                          scenarios: Sequence[str] = tuple(SCENARIO_ORDER),
                          calib_start: int = DEFAULT_CALIB_START,
-                         horizon: int = HORIZON,
+                         horizon: Optional[int] = None,
                          base_gdp_growth: float = DEFAULT_BASE_GDP_GROWTH,
                          spread: float = DEFAULT_SCENARIO_SPREAD,
                          model_choice: str = "Driver") -> dict:
     """Fetch-free, one call: everything the page needs."""
+    if horizon is None:
+        horizon = HORIZON
     hist = build_history(fuel_df, re_df, econ_df)
     pop_growth = population_growth(hist, calib_start, HISTORY_END)
 

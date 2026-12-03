@@ -53,8 +53,10 @@ def build_annual_series(overview_df: pd.DataFrame,
                         primary_df: pd.DataFrame,
                         re_df: pd.DataFrame,
                         gas_df: pd.DataFrame,
-                        project_end: int = DEFAULT_PROJECT_END) -> pd.DataFrame:
+                        project_end: Optional[int] = None) -> pd.DataFrame:
     """Combine the four source tables into one tidy annual frame, 2002 -> project_end."""
+    if project_end is None:
+        project_end = DEFAULT_PROJECT_END
     years = list(range(HISTORY_START, project_end + 1))
     frame = pd.DataFrame({"calendar_year": years})
 
@@ -192,9 +194,11 @@ def _recent_window(series: pd.Series, n: int = 5) -> pd.Series:
 # 3. Forward fill + projection to the horizon
 
 def extend_to_horizon(frame: pd.DataFrame,
-                      project_end: int = DEFAULT_PROJECT_END,
+                      project_end: Optional[int] = None,
                       gas_to_2035: Optional[pd.DataFrame] = None) -> pd.DataFrame:
     """Fill every metric from its last reported year through `project_end` and tag."""
+    if project_end is None:
+        project_end = DEFAULT_PROJECT_END
     df = frame.copy().sort_values("calendar_year").reset_index(drop=True)
 
     metric_cols = [
@@ -601,8 +605,10 @@ def gap_timeline(series: pd.DataFrame, targets: dict) -> pd.DataFrame:
 
 
 def horizon_summary(series: pd.DataFrame, targets: dict,
-                    project_end: int = DEFAULT_PROJECT_END) -> pd.DataFrame:
+                    project_end: Optional[int] = None) -> pd.DataFrame:
     """Per-metric status at the horizon plus the first year the target is met, so."""
+    if project_end is None:
+        project_end = DEFAULT_PROJECT_END
     tl = gap_timeline(series, targets)
     rows = []
     label_map = {
@@ -633,9 +639,11 @@ def horizon_summary(series: pd.DataFrame, targets: dict,
 def build_dashboard_data(overview_df, primary_df, re_df, gas_df,
                          targets: dict,
                          year_range: tuple,
-                         project_end: int = DEFAULT_PROJECT_END,
+                         project_end: Optional[int] = None,
                          reference_year: Optional[int] = None) -> dict:
     """One call that returns everything the Q3 page renders."""
+    if project_end is None:
+        project_end = DEFAULT_PROJECT_END
     raw = build_annual_series(overview_df, primary_df, re_df, gas_df, project_end)
     series = extend_to_horizon(raw, project_end)
 

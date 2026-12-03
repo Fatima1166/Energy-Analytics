@@ -10,7 +10,6 @@ from core.cost_forecast import (
     COST_SCENARIO_ORDER,
     DEFAULT_FUEL_INFL,
     DEFAULT_SPREAD_PP,
-    HORIZON,
     build_cost_dashboard_data,
 )
 from core.icons import icon
@@ -18,6 +17,7 @@ from core.queries import Q_ECONOMIC, Q_RENEWABLE_ENERGY
 from core.unit_slicer import get_units
 from core.units import display_factor, fmt
 from core.reporting import record_chart, record_filters, record_kpi, record_table, scale_frame
+from core.timeline import bind_horizon_slider, projection_year
 from core.year_filter import get_year_filter, filter_predicted_df
 
 from .charts import (
@@ -75,10 +75,9 @@ def sidebar() -> None:
     if not cases:
         cases = [DEFAULT_CASE]
 
-    horizon = st.sidebar.slider(
-        "Forecast up to", min_value=2026, max_value=2035, value=HORIZON,
-        step=1, key="q7_horizon",
-        help="The year the outlook is read at.",
+    horizon = bind_horizon_slider(
+        "Forecast up to", "q7_horizon",
+        help="The year the outlook is read at. It moves forward when a new year is saved.",
     )
 
     st.session_state[_FILTERS_KEY] = {
@@ -150,7 +149,7 @@ def render() -> None:
     """Renders the Forecasted Producer Cost dashboard (Question 7)."""
     flt = st.session_state.get(_FILTERS_KEY, {})
     cases = flt.get("cases", list(COST_SCENARIO_ORDER))
-    horizon = flt.get("horizon", HORIZON)
+    horizon = flt.get("horizon", projection_year())
     active = DEFAULT_CASE if DEFAULT_CASE in cases else cases[0]
     active_word = CASE_WORDS.get(active, active)
 

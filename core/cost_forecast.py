@@ -154,8 +154,10 @@ def _metrics(actual, predicted) -> dict:
 # unit cost curves
 
 def unit_cost(tech: str, year: int, fuel_infl_pct: float,
-              anchor_year: int = HISTORY_END) -> float:
+              anchor_year: int | None = None) -> float:
     """Implied producer purchase price (US$/MWh) for one technology-year."""
+    if anchor_year is None:
+        anchor_year = HISTORY_END
     anchor = UNIT_COST_2024.get(tech)
     if anchor is None:
         return float("nan")
@@ -370,8 +372,10 @@ def fuel_price_sensitivity(
 def backtest_cost_model(hist_cost: pd.DataFrame,
                         calib_start: int = DEFAULT_CALIB_START,
                         train_end: int = 2020,
-                        test_end: int = HISTORY_END) -> dict:
+                        test_end: Optional[int] = None) -> dict:
     """Hold-out validation of the cost model: fit GDP-elasticity and trend growth."""
+    if test_end is None:
+        test_end = HISTORY_END
     train = hist_cost[hist_cost["calendar_year"] <= train_end]
     test = hist_cost[(hist_cost["calendar_year"] > train_end)
                      & (hist_cost["calendar_year"] <= test_end)]
@@ -415,12 +419,14 @@ def build_cost_dashboard_data(
     lng_df: Optional[pd.DataFrame] = None,
     scenarios: Sequence[str] = tuple(COST_SCENARIO_ORDER),
     calib_start: int = DEFAULT_CALIB_START,
-    horizon: int = HORIZON,
+    horizon: Optional[int] = None,
     base_gdp_growth: float = DEFAULT_BASE_GDP_GROWTH,
     fuel_infl_pct: float = DEFAULT_FUEL_INFL,
     sensitivity_spread_pp: float = DEFAULT_SPREAD_PP,
 ) -> dict:
     """Everything the Q7 dashboard needs, from raw query frames."""
+    if horizon is None:
+        horizon = HORIZON
     hist = build_history(pd.DataFrame(), re_df, econ_df, gen_df)
 
     # Total generation path: one demand story shared by every cost scenario

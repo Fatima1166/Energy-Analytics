@@ -54,11 +54,14 @@ def project_renewable(
     df: pd.DataFrame,
     scenario: str = "Accelerated",
     custom_growth: float = None,
-    end_year: int = 2035,
+    end_year: int = None,
     demand_growth: float = 2.5,
     emission_factors: dict = None,
 ) -> pd.DataFrame:
     """Project renewable and fossil generation from the last historical year."""
+    if end_year is None:
+        from core.timeline import projection_year
+        end_year = projection_year()
     ef = emission_factors if emission_factors else EMISSION_FACTORS
     df_sorted = df.copy().sort_values("calendar_year")
 
@@ -211,11 +214,14 @@ def project_renewable(
 
 def compare_all_scenarios(
     re_df: pd.DataFrame,
-    target_year: int = 2035,
+    target_year: int = None,
     custom_growth_map: dict = None,
     emission_factors: dict = None,
 ) -> pd.DataFrame:
     """Comparison table of all five scenarios at `target_year`."""
+    if target_year is None:
+        from core.timeline import projection_year
+        target_year = projection_year()
     records = []
     for sc_name, conf in SCENARIOS.items():
         g_val = custom_growth_map.get(sc_name) if custom_growth_map else None
@@ -233,7 +239,7 @@ def compare_all_scenarios(
             continue
         row_target = target_rows.iloc[0]
 
-        proj_slice = proj[(proj["calendar_year"] >= 2025) &
+        proj_slice = proj[(proj["data_type"] == "Projected") &
                           (proj["calendar_year"] <= target_year)]
         cum_co2_avoided = round(proj_slice["co2_avoided_t"].sum(), 1)
         cum_lng_savings = round(proj_slice["lng_savings_musd"].sum(), 1)
@@ -287,8 +293,11 @@ def _scenario_rates(scenario: str, custom_growth: float = None) -> dict:
 
 def project_renewable_capacity(cap_df: pd.DataFrame, scenario: str = "Accelerated",
                                custom_growth: float = None,
-                               end_year: int = 2035) -> pd.DataFrame:
+                               end_year: int = None) -> pd.DataFrame:
     """Extend `fact_renewable_capacity` (per source) from its last actual year to."""
+    if end_year is None:
+        from core.timeline import projection_year
+        end_year = projection_year()
     if cap_df is None or cap_df.empty:
         return pd.DataFrame(columns=CAPACITY_COLUMNS)
 

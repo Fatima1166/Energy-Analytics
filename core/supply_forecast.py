@@ -21,14 +21,12 @@ HORIZON = 2035
 
 # Dynamic year calculation based on database content
 def _get_dynamic_years():
-    """Get latest year from database and compute forecast horizon dynamically."""
+    """Latest reported year, and the projection year 11 years after it."""
     try:
-        from core.data_entry import get_latest_year
-        latest = get_latest_year()
-        horizon = latest + 10  # 10-year forecast horizon
-        return latest, latest + 1, horizon
+        from core.timeline import projection_year, reported_latest
+        latest = reported_latest()
+        return latest, latest + 1, projection_year(latest)
     except Exception:
-        # Fallback to hardcoded values if DB not accessible
         return 2024, 2025, 2035
 
 # Update constants dynamically
@@ -315,9 +313,11 @@ def fit_supply_model(
     hist: pd.DataFrame,
     series_col: str,
     calib_start: int = DEFAULT_CALIB_START,
-    calib_end: int = HISTORY_END,
+    calib_end: Optional[int] = None,
 ) -> dict:
     """Fits both Driver (GDP-elasticity) and Trend (log-linear) models on the calibration window."""
+    if calib_end is None:
+        calib_end = HISTORY_END
     sample = hist[(hist["calendar_year"] >= calib_start) & (hist["calendar_year"] <= calib_end)].copy()
     sample = sample.dropna(subset=[series_col, "real_gdp_idx"])
     sample = sample[sample[series_col] > 0]
@@ -404,9 +404,11 @@ def forecast_supply_path(
     hist: pd.DataFrame,
     series_col: str,
     grows: Dict[str, dict],
-    horizon: int = HORIZON,
+    horizon: Optional[int] = None,
 ) -> pd.DataFrame:
-    """Produces annual forecast paths from last actual year (2024) to horizon (2035)."""
+    """Produces annual forecast paths from last actual year to horizon."""
+    if horizon is None:
+        horizon = HORIZON
     valid_hist = hist.dropna(subset=[series_col])
     if valid_hist.empty:
         return pd.DataFrame()
@@ -443,9 +445,11 @@ def project_technology_mix(
     hist: pd.DataFrame,
     gen_forecast: pd.DataFrame,
     clean_target_pct: float = CLEAN_POLICY_TARGET_DEFAULT,
-    horizon: int = HORIZON,
+    horizon: Optional[int] = None,
 ) -> pd.DataFrame:
     """Hydro, Solar, Wind, Other RE, Nuclear, Coal, Gas."""
+    if horizon is None:
+        horizon = HORIZON
     # Baseline generation.
     tech_cols = {
         "hyd": "gen_hydro_gwh", "sol": "gen_solar_gwh", "wnd": "gen_wind_gwh",
@@ -560,9 +564,11 @@ def project_technology_mix(
 def project_capacity_expansion(
     hist: pd.DataFrame,
     tech_mix_df: pd.DataFrame,
-    horizon: int = HORIZON,
+    horizon: Optional[int] = None,
 ) -> pd.DataFrame:
     """Calculates installed generation capacity (MW) required to deliver generation."""
+    if horizon is None:
+        horizon = HORIZON
     CF = {
         "Hydro": 0.46,
         "Solar": 0.21,
@@ -590,9 +596,11 @@ def project_capacity_expansion(
 def compute_supply_adequacy(
     hist: pd.DataFrame,
     tech_mix_df: pd.DataFrame,
-    horizon: int = HORIZON,
+    horizon: Optional[int] = None,
 ) -> pd.DataFrame:
     """- Supply-Demand balance (Net Margin GWh) - Supply-Demand balance (Net Margin GWh)."""
+    if horizon is None:
+        horizon = HORIZON
     # Reported demand path from history.
     _dem = pd.to_numeric(hist["demand_gwh"], errors="coerce")
     h_dem = {int(y): v for y, v in zip(hist["calendar_year"], _dem)
@@ -656,9 +664,11 @@ def compute_supply_adequacy(
 def project_indigenous_vs_imports(
     hist: pd.DataFrame,
     tpes_forecast: pd.DataFrame,
-    horizon: int = HORIZON,
+    horizon: Optional[int] = None,
 ) -> pd.DataFrame:
-    """Projects Indigenous Energy Production vs Imported Energy (TOE) to 2035."""
+    """Projects Indigenous Energy Production vs Imported Energy (TOE)."""
+    if horizon is None:
+        horizon = HORIZON
     rows = []
 
     # Historical
@@ -735,10 +745,14 @@ def project_indigenous_vs_imports(
 def backtest_supply_models(
     hist: pd.DataFrame,
     calib_start: int = DEFAULT_CALIB_START,
-    train_end: int = BACKTEST_TRAIN_END,
-    test_end: int = HISTORY_END,
+    train_end: Optional[int] = None,
+    test_end: Optional[int] = None,
 ) -> dict:
-    """Splits data at train_end (2020). Fits Driver & Trend models on <= train_end."""
+    """Splits data at train_end. Fits Driver & Trend models on <= train_end."""
+    if train_end is None:
+        train_end = BACKTEST_TRAIN_END
+    if test_end is None:
+        test_end = HISTORY_END
     train_df = hist[(hist["calendar_year"] >= calib_start) & (hist["calendar_year"] <= train_end)]
     test_df = hist[(hist["calendar_year"] > train_end) & (hist["calendar_year"] <= test_end)]
 
@@ -825,13 +839,15 @@ def build_supply_dashboard_data(
     gen_df: Optional[pd.DataFrame] = None,
     scenarios: Sequence[str] = tuple(SCENARIO_ORDER),
     calib_start: int = DEFAULT_CALIB_START,
-    horizon: int = HORIZON,
+    horizon: Optional[int] = None,
     base_gdp_growth: float = DEFAULT_BASE_GDP_GROWTH,
     spread: float = DEFAULT_SCENARIO_SPREAD,
     clean_target_pct: float = CLEAN_POLICY_TARGET_DEFAULT,
     model_choice: str = "Driver",
 ) -> dict:
     """Single fetch-free call returning everything required for the Q5 Supply Dashboard."""
+    if horizon is None:
+        horizon = HORIZON
     hist = build_history(primary_df, re_df, econ_df, gen_df)
 
     # 1. Fit models for key supply aggregates

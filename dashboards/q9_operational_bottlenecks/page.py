@@ -24,13 +24,14 @@ from core.operational_bottlenecks import (
 from core.unit_slicer import get_units
 from core.units import display_factor, fmt
 from core.reporting import record_chart, record_filters, record_kpi, record_table, scale_frame
+from core.timeline import history_end
 from core.year_filter import get_year_filter, filter_historical_df
 
 from . import charts
 from .config import (
     AMBER, BLUE, GREEN, ORANGE, RED,
-    BASE_YEAR_MAX, BASE_YEAR_MIN, DEFAULT_BASE_YEAR,
-    HISTORY_END, HISTORY_START,
+    BASE_YEAR_MIN,
+    HISTORY_START,
 )
 
 _FILTERS_KEY = "q9_filters"
@@ -66,20 +67,23 @@ def sidebar() -> None:
 
     start_year, end_year = get_year_filter()
     min_yr = max(BASE_YEAR_MIN, start_year)
-    max_yr = min(BASE_YEAR_MAX, end_year)
+    max_yr = min(history_end(), end_year)
     if min_yr > max_yr:
         min_yr = max_yr
+    if "q9_base_year" not in st.session_state:
+        st.session_state["q9_base_year"] = max_yr
+    else:
+        st.session_state["q9_base_year"] = min(
+            max(int(st.session_state["q9_base_year"]), min_yr), max_yr)
 
     base_year = st.sidebar.slider(
         "Year to judge",
         min_value=min_yr,
         max_value=max_yr,
-        value=max_yr,
-        step=1,
         key="q9_base_year",
         help="Everything is read no later than this year.  Each measure then uses "
              "the newest year it actually has data for -- some series (like gas "
-             f"reserves) stop earlier.  Data runs {HISTORY_START}–{HISTORY_END}.",
+             f"reserves) stop earlier.  Data runs {HISTORY_START}–{history_end()}.",
     )
 
     st.session_state[_FILTERS_KEY] = {"base_year": int(base_year)}
@@ -174,7 +178,7 @@ def _weakest(scorecard, ids: dict) -> str | None:
 def render() -> None:
     """Renders the Q9 Operational Bottlenecks dashboard."""
     base_year = int(st.session_state.get(_FILTERS_KEY, {})
-                    .get("base_year", DEFAULT_BASE_YEAR))
+                    .get("base_year", history_end()))
 
     # 1. Fetch raw frames (the only I/O in this module)
     try:
@@ -293,12 +297,12 @@ def render() -> None:
     with c2:
         st.markdown(section_title("Visual 2 – How long plant has sat idle",
                                   "intensity",
-                                  badge=f"{HISTORY_START}–{HISTORY_END}"),
+                                  badge=f"{HISTORY_START}–{history_end()}"),
                     unsafe_allow_html=True)
         st.caption("What each kind of plant makes as a share of its size. Low and "
                    "flat means a lasting bottleneck.")
         fig2 = charts.visual2_capacity_factor_trend(df)
-        record_chart("Plant Capacity Factor Trends", fig2, f"Fossil & clean plant utilisation ({HISTORY_START}-{HISTORY_END})")
+        record_chart("Plant Capacity Factor Trends", fig2, f"Fossil & clean plant utilisation ({HISTORY_START}-{history_end()})")
         st.plotly_chart(fig2, use_container_width=True, config=_CHART_CONFIG)
 
     # Visual 3 -- the trapped energy Visual 4 -- the gas shortfall

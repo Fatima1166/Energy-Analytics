@@ -10,18 +10,18 @@ from core.components import conclusion_card, section_title
 from core.icons import icon
 from core.queries import Q_EMISSION_FACTORS, Q_NATURAL_GAS, Q_RENEWABLE_ENERGY
 from core.resource_allocation import (
-    HISTORY_END,
-    HORIZON,
     RE_POLICY_TARGET_PCT,
     build_allocation_data,
 )
+from core.timeline import bind_horizon_slider, history_end, projection_year
+from core.year_filter import filter_predicted_df
 from core.unit_slicer import get_units
 from core.units import display_factor, fmt
 from core.reporting import record_chart, record_filters, record_kpi, record_table, scale_frame
 
 from . import charts
 from .config import (
-    AMBER, BLUE, DEFAULT_GROWTH_PCT, GREEN, GROWTH_RANGE, HORIZON_RANGE,
+    AMBER, BLUE, DEFAULT_GROWTH_PCT, GREEN, GROWTH_RANGE,
     PRESET_ORDER, RED, SLATE, TEAL, bau_word, preset_weights, tech_word,
 )
 
@@ -66,10 +66,11 @@ def sidebar() -> None:
                                     "reported.  The amount the plan has to "
                                     "supply comes from this.")
 
-    horizon = st.sidebar.slider("Plan up to", *HORIZON_RANGE, HORIZON, 1,
-                                key="q10_horizon",
-                                help="The year whose power need is being split "
-                                     "between the resources.")
+    horizon = bind_horizon_slider(
+        "Plan up to", "q10_horizon",
+        help="The year whose power need is being split between the resources. "
+             "It moves forward when a new year is saved.",
+    )
 
     w_cost, w_carbon, w_security = preset_weights(preset)
     st.session_state[_FILTERS_KEY] = {
@@ -140,14 +141,14 @@ def render() -> None:
     """Renders the Q10 Optimal Resource Allocation dashboard."""
     flt = st.session_state.get(_FILTERS_KEY, {})
     w_cost, w_carbon, w_security = preset_weights(flt.get("preset", PRESET_ORDER[0]))
-    horizon = int(flt.get("horizon", HORIZON))
+    horizon = int(flt.get("horizon", projection_year()))
     growth = float(flt.get("growth", DEFAULT_GROWTH_PCT))
 
     # 1. Engine call (the only I/O in this module)
     try:
         data = build_allocation_data(
-            re_df=run_query(Q_RENEWABLE_ENERGY),
-            gas_df=run_query(Q_NATURAL_GAS),
+            re_df=filter_predicted_df(run_query(Q_RENEWABLE_ENERGY)),
+            gas_df=filter_predicted_df(run_query(Q_NATURAL_GAS)),
             ef_df=run_query(Q_EMISSION_FACTORS),
             horizon=horizon,
             demand_growth_pct=growth,
@@ -180,7 +181,7 @@ def render() -> None:
     d_cost = _pct_delta(plan["cost_usd"], old["cost_usd"])
     ratio = data["demand_gwh"] / max(data["total_base_gwh"], 1)
     # The year the old mix really comes from.
-    base_year = int(data["base_year"]) or HISTORY_END
+    base_year = int(data["base_year"]) or history_end()
     bau_label = bau_word(base_year)
 
     # Three cards across four slots The fourth slot stays empty so each card keeps

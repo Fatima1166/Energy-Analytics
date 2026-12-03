@@ -11,7 +11,6 @@ from core.components import conclusion_card, section_title
 from core.icons import icon
 from core.parameter_relationships import (
     PARAMETERS,
-    HISTORY_END,
     build_relationship_data,
     pairwise_fit,
     rolling_correlation,
@@ -29,7 +28,8 @@ from core.queries import (
 from core.unit_slicer import get_units
 from core.units import display_factor
 from core.reporting import record_chart, record_filters, record_kpi, record_table
-from core.year_filter import get_year_filter
+from core.timeline import history_end, projection_year
+from core.year_filter import filter_historical_df, get_year_filter
 
 from .charts import (
     visual1_corr_heatmap,
@@ -43,7 +43,7 @@ from .config import DEFAULT_PERIOD, DEFAULT_ROLL_WINDOW
 FILTERS_KEY = "q1_filters"
 _CHART_CONFIG = {"displayModeBar": False}
 MIN_SPAN = 8                       # shortest period the sidebar allows (engine needs 6 joint years)
-YEAR_MIN, YEAR_MAX = 1999, HISTORY_END
+YEAR_MIN = 1999
 
 # Compact KPI skin -- slim header strip so cards never tower over the charts.
 _COMPACT_CSS = """
@@ -82,8 +82,9 @@ def _enforce_min_span() -> None:
     lo, hi = int(lo), int(hi)
     s_yr, _ = get_year_filter()
     cur_min = max(YEAR_MIN, s_yr)
+    cur_max = history_end()
     if hi - lo + 1 < MIN_SPAN:
-        hi = min(lo + MIN_SPAN - 1, YEAR_MAX)
+        hi = min(lo + MIN_SPAN - 1, cur_max)
         lo = max(hi - MIN_SPAN + 1, cur_min)
         st.session_state["q1_period"] = (lo, hi)
 
@@ -95,16 +96,21 @@ def sidebar() -> None:
 
     s_yr, _ = get_year_filter()
     cur_min = max(YEAR_MIN, s_yr)
-    val_lo = max(cur_min, DEFAULT_PERIOD[0])
-    val_hi = min(YEAR_MAX, DEFAULT_PERIOD[1])
-    if val_hi <= val_lo:
-        val_hi = min(val_lo + MIN_SPAN, YEAR_MAX)
+    cur_max = history_end()
+    if cur_max < cur_min:
+        cur_max = cur_min
+    if "q1_period" not in st.session_state:
+        st.session_state["q1_period"] = (max(cur_min, DEFAULT_PERIOD[0]), cur_max)
+    else:
+        lo, hi = st.session_state["q1_period"]
+        lo = min(max(int(lo), cur_min), cur_max)
+        hi = min(max(int(hi), lo), cur_max)
+        st.session_state["q1_period"] = (lo, hi)
 
     period = st.sidebar.slider(
         "Analysis period",
         min_value=cur_min,
-        max_value=YEAR_MAX,
-        value=(val_lo, val_hi),
+        max_value=cur_max,
         step=1,
         format="%d",
         key="q1_period",
@@ -175,15 +181,16 @@ def render() -> None:
     roll_window = int(np.clip(span // 2, 4, DEFAULT_ROLL_WINDOW))
 
     data = build_relationship_data(
-        econ_df=run_query(Q_ECONOMIC),
-        re_df=run_query(Q_RENEWABLE_ENERGY),
-        gen_df=run_query(Q_ELEC_GEN),
-        td_df=run_query(Q_TD_LOSSES),
-        gas_df=run_query(Q_NATURAL_GAS),
-        lng_df=run_query(Q_LNG),
-        overview_df=run_query(Q_ENERGY_OVERVIEW),
-        co2_df=run_query(Q_CO2),
+        econ_df=filter_historical_df(run_query(Q_ECONOMIC)),
+        re_df=filter_historical_df(run_query(Q_RENEWABLE_ENERGY)),
+        gen_df=filter_historical_df(run_query(Q_ELEC_GEN)),
+        td_df=filter_historical_df(run_query(Q_TD_LOSSES)),
+        gas_df=filter_historical_df(run_query(Q_NATURAL_GAS)),
+        lng_df=filter_historical_df(run_query(Q_LNG)),
+        overview_df=filter_historical_df(run_query(Q_ENERGY_OVERVIEW)),
+        co2_df=filter_historical_df(run_query(Q_CO2)),
         period=period,
+        horizon=projection_year(),
         roll_window=roll_window,
     )
 

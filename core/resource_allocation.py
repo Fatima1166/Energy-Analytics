@@ -17,14 +17,12 @@ HORIZON = 2035
 
 # Dynamic year calculation based on database content
 def _get_dynamic_years():
-    """Get latest year from database and compute forecast horizon dynamically."""
+    """Latest reported year, and the projection year 11 years after it."""
     try:
-        from core.data_entry import get_latest_year
-        latest = get_latest_year()
-        horizon = latest + 10  # 10-year forecast horizon
-        return latest, horizon
+        from core.timeline import projection_year, reported_latest
+        latest = reported_latest()
+        return latest, projection_year(latest)
     except Exception:
-        # Fallback to hardcoded values if DB not accessible
         return 2024, 2035
 
 # Update constants dynamically
@@ -122,8 +120,10 @@ def co2_factors(ef_df: Optional[pd.DataFrame]) -> Dict[str, float]:
 # technology profiles
 
 def build_profiles(hist: pd.DataFrame, fuel_infl: float,
-                   ef: Dict[str, float], year: int = HORIZON) -> pd.DataFrame:
+                   ef: Dict[str, float], year: Optional[int] = None) -> pd.DataFrame:
     """Static per-technology profile with cost at the given year."""
+    if year is None:
+        year = HORIZON
     rows = []
     for tech in COST_TECHS:
         rows.append({
@@ -273,7 +273,7 @@ def build_allocation_data(
     re_df: pd.DataFrame,
     gas_df: Optional[pd.DataFrame] = None,
     ef_df: Optional[pd.DataFrame] = None,
-    horizon: int = HORIZON,
+    horizon: Optional[int] = None,
     demand_growth_pct: float = DEFAULT_DEMAND_GROWTH,
     w_cost: float = DEFAULT_W_COST,
     w_carbon: float = DEFAULT_W_CARBON,
@@ -282,6 +282,8 @@ def build_allocation_data(
     fuel_infl_pct: float = DEFAULT_FUEL_INFL,
 ) -> dict:
     """Everything the Q10 dashboard renders, from raw query frames."""
+    if horizon is None:
+        horizon = HORIZON
     h = re_df.copy()
     h["calendar_year"] = pd.to_numeric(h["calendar_year"], errors="coerce")
     h = h.dropna(subset=["calendar_year"]).sort_values("calendar_year")

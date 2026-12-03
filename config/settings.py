@@ -34,7 +34,7 @@ def _setting(key, default):
 
 # App-level settings
 APP_TITLE = "Pakistan National Energy Analytics Platform"
-APP_SUBTITLE = "Enterprise Decision-Grade Modeling, Scenario Projections & Optimization (1999–2035)"
+APP_SUBTITLE = "Enterprise Decision-Grade Modeling, Scenario Projections & Optimization"
 APP_ICON = "⚡"
 
 # "streamlit" -> the built-in Streamlit login gate protects the app directly (design/animation copied 1:1 from the old React login page). "react"     -> legacy value from the React portal on :5173

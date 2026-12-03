@@ -19,6 +19,7 @@ from core.components import conclusion_card, kpi_card, section_title
 from core.reporting import record_chart, record_filters, record_kpi, record_table, scale_frame
 from core.units import display_factor, fmt, from_base
 from core.unit_slicer import get_units
+from core.timeline import projection_year
 from core.year_filter import get_year_filter, filter_predicted_df
 
 from .charts import (
@@ -88,12 +89,21 @@ def _sidebar_filters():
 
     start_year, _ = get_year_filter()
     min_yr = max(2000, start_year)
+    proj = projection_year()
+    if proj < min_yr:
+        proj = min_yr
+    if "q2_year_range" not in st.session_state:
+        st.session_state["q2_year_range"] = (min_yr, proj)
+    else:
+        lo, hi = st.session_state["q2_year_range"]
+        lo = min(max(int(lo), min_yr), proj)
+        hi = min(max(int(hi), lo), proj)
+        st.session_state["q2_year_range"] = (lo, hi)
     year_range = st.sidebar.slider(
         "Years to show",
         min_value=min_yr,
-        max_value=2035,
-        value=(min_yr, 2035),
-        step=1,
+        max_value=proj,
+        key="q2_year_range",
         help=("Charts show these years. The cards use the last year you pick."),
     )
 
@@ -262,7 +272,7 @@ def render():
             if f_type in ef_map and factor > 0:
                 ef_map[f_type] = factor
 
-    horizon_year = 2035
+    horizon_year = projection_year()
     view_year = int(filters["year_range"][1])
     filters["target_year"] = view_year
 

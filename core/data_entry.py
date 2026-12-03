@@ -581,7 +581,7 @@ def insert_year_data(year: int, data: dict) -> tuple[bool, str]:
         else:
             conn.commit()
 
-        _clear_all_caches()
+        _after_year_change(year)
         return True, f"Successfully added data for year {year}!"
 
     except Exception as e:
@@ -737,7 +737,7 @@ def update_year_data(year: int, data: dict) -> tuple[bool, str]:
         else:
             conn.commit()
 
-        _clear_all_caches()
+        _after_year_change(year)
         return True, f"Successfully updated data for year {year}!"
 
     except Exception as e:
@@ -802,7 +802,7 @@ def delete_year_data(year: int, mode: str = "latest") -> tuple[bool, str]:
         else:
             conn.commit()
 
-        _clear_all_caches()
+        _after_year_change(None)
 
         # Store backup in permanent file for restore (survives page refresh)
         _save_backup_to_file(year, backup)
@@ -1026,7 +1026,7 @@ def restore_year_data(year: int) -> tuple[bool, str]:
         else:
             conn.commit()
 
-        _clear_all_caches()
+        _after_year_change(year)
         # Delete backup file after successful restore
         _delete_backup_file(year)
 
@@ -1052,6 +1052,24 @@ def _clear_all_caches():
         st.cache_resource.clear()
     except Exception:
         pass
+
+
+def _after_year_change(new_year: int | None) -> None:
+    """Refresh caches, the year filter, and every forecast engine."""
+    try:
+        from core.timeline import (
+            apply_engine_years,
+            clamp_filter_to_database,
+            include_new_year,
+        )
+        if new_year is None:
+            clamp_filter_to_database()
+        else:
+            include_new_year(int(new_year))
+        apply_engine_years()
+    except Exception:
+        pass
+    _clear_all_caches()
 
 
 def _get_backup_dir() -> str:

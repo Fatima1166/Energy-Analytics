@@ -20,6 +20,7 @@ from core.data_entry import (
     get_first_year,
     get_latest_year,
 )
+from core.timeline import projection_year
 from core.year_filter import (
     get_year_filter,
     set_year_filter,
@@ -347,7 +348,8 @@ def _mode_header(mode: str, year: int) -> None:
     elif mode == "filter":
         title = "Filter Dashboards by Year Range"
         sub = ("Select a <b>Starting Year</b> and an <b>End Year</b> to filter data across all dashboards. "
-               "Historical dashboards filter between starting and end years; predicted/forecast dashboards update their starting year while keeping projections to 2035 active.")
+               "KPI cards, graphs, and forecast horizons then follow that range. "
+               f"Forecasts automatically cover the next 5 years through <b>{projection_year()}</b>.")
     else:
         title = "Manage Energy Data"
         sub = "Add, edit, delete, restore, and filter energy data across dashboards."
@@ -747,7 +749,7 @@ def render() -> None:
             f'• <b>Historical Dashboards (Home, Q6 Supply Chain, Q9 Operational Bottlenecks):</b> '
             f'Data strictly bounded to <b>{s_active} – {e_active}</b>.<br>'
             f'• <b>Forecast / Prediction Dashboards (Q1, Q2, Q3, Q4, Q5, Q7, Q8, Q10):</b> '
-            f'Only starting year is updated to <b>{s_active}</b>; future projections and horizon ranges continue to <b>2035</b> without truncation.'
+            f'History is bounded to <b>{s_active} – {e_active}</b>; forecasts then run from that last reported year to the projection year <b>{projection_year()}</b>.'
             f'</div>',
             unsafe_allow_html=True
         )

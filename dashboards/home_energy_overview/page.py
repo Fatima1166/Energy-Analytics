@@ -28,7 +28,8 @@ from core.policy_alerts import evaluate_policy_alerts
 from core.unit_slicer import get_units, render_sidebar_unit_slicer
 from core.units import display_factor
 from core.reporting import record_chart, record_filters, record_insights, record_kpi, record_table, scale_frame
-from core.year_filter import filter_historical_df, get_year_filter, is_filter_active
+from core.timeline import forecast_start, projection_year
+from core.year_filter import filter_historical_df, get_year_filter
 from dashboards.registry import DASHBOARDS
 
 from .charts import (
@@ -905,11 +906,12 @@ def sidebar() -> None:
 
     st.sidebar.markdown('<div class="dsh-side-title">Data Coverage</div>', unsafe_allow_html=True)
     s_f, e_f = get_year_filter()
-    hist_label = f"{s_f}–{e_f}" if is_filter_active() else "2000–2024"
+    hist_label = f"{s_f}–{e_f}"
+    fc_label = f"{forecast_start()}–{projection_year()}"
     st.sidebar.markdown(f"""
     <div class="sb-spec-box">
         <div class="sb-spec-row"><span>History</span><b>{hist_label}</b></div>
-        <div class="sb-spec-row"><span>Forecasts</span><b>2025–2035</b></div>
+        <div class="sb-spec-row"><span>Forecasts</span><b>{fc_label}</b></div>
         <div class="sb-spec-row"><span>Data Sources</span><b>5 Authorities</b></div>
         <div class="sb-spec-row"><span>Dashboards</span><b>10 Analyses</b></div>
     </div>
@@ -1336,7 +1338,10 @@ def render() -> None:
     hub_cols = st.columns(len(display_keys))
 
     for col, q_key in zip(hub_cols, display_keys):
-        meta = QUESTION_METADATA.get(q_key, {})
+        meta = dict(QUESTION_METADATA.get(q_key, {}))
+        proj = str(projection_year())
+        if meta.get("strategic_question"):
+            meta["strategic_question"] = meta["strategic_question"].replace("2035", proj)
         dash_entry = next((d for d in DASHBOARDS if d["key"] == q_key), None)
         if not meta or not dash_entry:
             continue

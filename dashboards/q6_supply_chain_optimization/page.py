@@ -88,11 +88,18 @@ def sidebar() -> None:
 
     start_year, end_year = get_year_filter()
     min_yr = max(1999, start_year)
-    max_yr = min(2025, end_year)
-    if min_yr >= max_yr:
-        min_yr = max(1999, max_yr - 1)
+    max_yr = end_year
+    if min_yr > max_yr:
+        min_yr = max_yr
+    if "q6_years" not in st.session_state:
+        st.session_state["q6_years"] = (min_yr, max_yr)
+    else:
+        lo, hi = st.session_state["q6_years"]
+        lo = min(max(int(lo), min_yr), max_yr)
+        hi = min(max(int(hi), lo), max_yr)
+        st.session_state["q6_years"] = (lo, hi)
     years = st.sidebar.slider(
-        "Years to judge", min_value=min_yr, max_value=max_yr, value=(min_yr, max_yr), step=1,
+        "Years to judge", min_value=min_yr, max_value=max_yr, step=1,
         key="q6_years",
         help=("Which years to score. The cards read the last year in this "
               "window, or the closest year before it that has a record."),
@@ -302,7 +309,7 @@ def render() -> None:
     """Renders the Question 6 supply chain page."""
     flt = st.session_state.get(_FILTERS_KEY, {})
     strategy = flt.get("strategy", DEFAULT_STRATEGY)
-    year_range = flt.get("year_range", (2002, 2024))
+    year_range = flt.get("year_range") or get_year_filter()
     re_target = int(flt.get("re_target", STRATEGIES[DEFAULT_STRATEGY]["re_target"]))
     fuel_target = int(flt.get("fuel_target", 100 - re_target))
     loss_target = float(flt.get("loss_target", STRATEGIES[DEFAULT_STRATEGY]["loss_target"]))

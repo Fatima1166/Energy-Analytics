@@ -8,7 +8,7 @@ An interactive energy analytics platform — **Streamlit dashboard with a built-
 
 ```powershell
 cd "D:\Fatima Projects\energy_dashboard"
-powershell -ExecutionPolicy Bypass -File .\run_all.ps1
+
 ```
 
 Or just double-click **`run_all.bat`**.

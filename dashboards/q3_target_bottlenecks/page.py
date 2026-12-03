@@ -21,6 +21,7 @@ from core.targets import KPI_SPEC, load_targets
 from core.unit_slicer import get_units
 from core.units import display_factor, normalise
 from core.reporting import record_chart, record_filters, record_kpi, record_table, scale_frame
+from core.timeline import projection_year
 from core.year_filter import get_year_filter, filter_predicted_df
 
 from .charts import (
@@ -30,9 +31,7 @@ from .charts import (
     visual4_gap_paths,
 )
 
-HORIZON = 2035
 VIEW_START = HISTORY_START
-DEFAULT_RANGE = (HISTORY_START, HORIZON)
 
 _FILTERS_KEY = "q3_filters"
 
@@ -68,12 +67,20 @@ def _sidebar_filters() -> dict:
     )
     start_year, _ = get_year_filter()
     min_yr = max(VIEW_START, start_year)
+    proj = projection_year()
+    if proj < min_yr:
+        proj = min_yr
+    if "q3_year_range" not in st.session_state:
+        st.session_state["q3_year_range"] = (min_yr, proj)
+    else:
+        lo, hi = st.session_state["q3_year_range"]
+        lo = min(max(int(lo), min_yr), proj)
+        hi = min(max(int(hi), lo), proj)
+        st.session_state["q3_year_range"] = (lo, hi)
     year_range = st.sidebar.slider(
         "Years to show",
         min_value=min_yr,
-        max_value=HORIZON,
-        value=(min_yr, HORIZON),
-        step=1,
+        max_value=proj,
         key="q3_year_range",
         help=("Charts show these years. The cards use the last year you pick."),
     )
@@ -210,8 +217,8 @@ def _kpi_card(reading, rank: int | None) -> str:
 
 def render():
     units = get_units()
-    filters = st.session_state.get(_FILTERS_KEY) or {"year_range": DEFAULT_RANGE}
-    year_range = tuple(filters.get("year_range") or DEFAULT_RANGE)
+    filters = st.session_state.get(_FILTERS_KEY) or {}
+    year_range = tuple(filters.get("year_range") or (VIEW_START, projection_year()))
 
     # Fetch data
     try:
@@ -228,7 +235,7 @@ def render():
         overview_df, primary_df, re_df, gas_df,
         targets=targets,
         year_range=year_range,
-        project_end=HORIZON,
+        project_end=projection_year(),
     )
     series = data["series"]
     readings = data["readings"]

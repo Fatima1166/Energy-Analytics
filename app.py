@@ -14,6 +14,7 @@ from core.styles import inject_css
 from core.icons import icon
 from core.reporting import begin_report, render_export_bar
 from core.unit_slicer import get_units, render_sidebar_unit_slicer
+from core.timeline import apply_engine_years, history_end, projection_year, sync_dashboard_widgets
 from core.year_filter import get_year_filter, is_filter_active
 from dashboards.registry import DASHBOARDS, load_dashboard_module
 
@@ -83,10 +84,18 @@ if is_filter_active():
         unsafe_allow_html=True
     )
 
+apply_engine_years()
+sync_dashboard_widgets()
+
 # Header (dynamic per dashboard) One shared header card for every dashboard, Home
 dash_title    = selected.get("title",    APP_TITLE)
 dash_subtitle = selected.get("subtitle", APP_SUBTITLE)
 dash_icon     = selected.get("icon",     "overview")
+dash_subtitle = (
+    dash_subtitle
+    .replace("2035", str(projection_year()))
+    .replace("2024", str(history_end()))
+)
 
 st.markdown(
     f'<div class="top-header">'

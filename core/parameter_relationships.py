@@ -307,12 +307,14 @@ def _last(df: pd.DataFrame, key: str):
 def forecast_parameters(
     df: pd.DataFrame,
     keys: Optional[List[str]] = None,
-    horizon: int = DEFAULT_HORIZON,
+    horizon: Optional[int] = None,
     gdp_growth_pct: float = DEFAULT_GDP_GROWTH,
     pop_growth_pct: float = DEFAULT_POP_GROWTH,
     efficiency_pct: float = DEFAULT_EFFICIENCY,
 ) -> pd.DataFrame:
     """Baseline vs what-if horizon projection per parameter."""
+    if horizon is None:
+        horizon = DEFAULT_HORIZON
     keys = [k for k in (keys or FORECAST_KEYS) if k in df.columns]
     if df.empty:
         return pd.DataFrame()
@@ -388,16 +390,20 @@ def forecast_path(df: pd.DataFrame, key: str, fc_row: pd.Series,
 def build_relationship_data(
     econ_df=None, re_df=None, gen_df=None, td_df=None,
     gas_df=None, lng_df=None, overview_df=None, co2_df=None,
-    period: tuple = (1999, HISTORY_END),
+    period: Optional[tuple] = None,
     pair_x: str = "gdp", pair_y: str = "demand",
     target_key: str = "demand",
-    horizon: int = DEFAULT_HORIZON,
+    horizon: Optional[int] = None,
     gdp_growth_pct: float = DEFAULT_GDP_GROWTH,
     pop_growth_pct: float = DEFAULT_POP_GROWTH,
     efficiency_pct: float = DEFAULT_EFFICIENCY,
     roll_window: int = 7,
 ) -> dict:
     """Everything the Q1 dashboard renders, from raw query frames."""
+    if period is None:
+        period = (1999, HISTORY_END)
+    if horizon is None:
+        horizon = DEFAULT_HORIZON
     df = build_parameter_frame(econ_df, re_df, gen_df, td_df,
                                gas_df, lng_df, overview_df, co2_df)
     y0 = int(min(period)) if period else int(df["calendar_year"].min())

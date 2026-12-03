@@ -252,8 +252,10 @@ def latest_obs(df: pd.DataFrame, col: str, base_year: int) -> tuple[float, Optio
 
 
 # 3. Bottleneck scorecard
-def score_bottlenecks(df: pd.DataFrame, base_year: int = DEFAULT_BASE_YEAR) -> pd.DataFrame:
+def score_bottlenecks(df: pd.DataFrame, base_year: Optional[int] = None) -> pd.DataFrame:
     """Ranked bottleneck scorecard evaluated at `base_year`."""
+    if base_year is None:
+        base_year = DEFAULT_BASE_YEAR
     if df is None or df.empty:
         return pd.DataFrame()
 

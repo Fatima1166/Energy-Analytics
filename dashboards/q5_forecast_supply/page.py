@@ -16,18 +16,19 @@ from core.queries import (
     Q_RENEWABLE_ENERGY,
 )
 from core.supply_forecast import (
+ 
+ 
     CLEAN_POLICY_TARGET_DEFAULT,
     DEFAULT_BASE_GDP_GROWTH,
     DEFAULT_CALIB_START,
     DEFAULT_SCENARIO_SPREAD,
-    HISTORY_END,
-    HORIZON,
     SCENARIO_ORDER,
     build_supply_dashboard_data,
 )
 from core.unit_slicer import get_units
 from core.units import display_factor, fmt
 from core.reporting import record_chart, record_filters, record_kpi, record_table, scale_frame
+from core.timeline import bind_horizon_slider, history_end, projection_year
 from core.year_filter import get_year_filter, filter_predicted_df
 
 from .charts import (
@@ -98,10 +99,9 @@ def sidebar() -> None:
     if not scenarios:
         scenarios = ["Base"]
 
-    horizon = st.sidebar.slider(
-        "Forecast up to", min_value=2026, max_value=2035, value=HORIZON,
-        step=1, key="q5_horizon",
-        help="The last year the model looks ahead to.",
+    horizon = bind_horizon_slider(
+        "Forecast up to", "q5_horizon",
+        help="The last year the model looks ahead to. It moves forward when a new year is saved.",
     )
 
     st.session_state[FILTERS_KEY] = {
@@ -223,7 +223,7 @@ def render() -> None:
     """Renders the Forecasted Energy Supply dashboard."""
     flt = st.session_state.get(FILTERS_KEY) or {}
     scenarios = flt.get("scenarios") or list(SCENARIO_ORDER)
-    horizon = int(flt.get("horizon", HORIZON))
+    horizon = int(flt.get("horizon", projection_year()))
     clean_target_pct = CLEAN_POLICY_TARGET_DEFAULT
     active_sc = "Base" if "Base" in scenarios else scenarios[0]
 
@@ -257,6 +257,7 @@ def render() -> None:
 
     # The numbers the three cards read: supply now, supply at the horizon, and whether
     hist = filter_predicted_df(data["history"])
+    hist_end = history_end()
     forecast = data["forecast"]
     adequacy = data["adequacy"]
     if hist.empty:
@@ -359,7 +360,7 @@ def render() -> None:
     # Visual 1: what supply has actually done
     st.markdown(
         section_title("Visual 1 – Supply so far", "chart",
-                      badge=f"up to {HISTORY_END}"),
+                      badge=f"up to {hist_end}"),
         unsafe_allow_html=True)
     st.caption("Energy the country had each year, by source, and the electricity it generated.")
     fig1 = visual1_history_trajectory(hist=hist, unit_energy=unit_energy,
@@ -371,7 +372,7 @@ def render() -> None:
     # Visual 2: the forecast itself
     st.markdown(
         section_title(f"Visual 2 – Three ways supply can go", "scenario",
-                      badge=f"{HISTORY_END + 1}–{horizon} · {', '.join(scenarios)}"),
+                      badge=f"{hist_end + 1}–{horizon} · {', '.join(scenarios)}"),
         unsafe_allow_html=True)
     st.caption(f"Supply so far, then three paths to {horizon}: slow, planned and fast. The dashed part is the model's guess.")
     fig2 = visual2_scenario_fans(hist=hist, forecast=forecast, scenarios=scenarios,
@@ -409,8 +410,8 @@ def render() -> None:
 
     # Visuals 5 and 6: where it comes from, and how far to trust the guess
     tests = data["backtest"]
-    train_end = int(tests.get("train_end", HISTORY_END - 4))
-    test_end = int(tests.get("test_end", HISTORY_END))
+    train_end = int(tests.get("train_end", hist_end - 4))
+    test_end = int(tests.get("test_end", hist_end))
 
     source_col, trust_col = st.columns(2)
 

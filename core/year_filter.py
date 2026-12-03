@@ -76,11 +76,7 @@ def set_year_filter(start_year: int, end_year: int) -> None:
     except Exception:
         pass
 
-    # Clear cached query results so all dashboards recalculate with the new range
-    try:
-        st.cache_data.clear()
-    except Exception:
-        pass
+    _refresh_dashboards()
 
 
 def reset_year_filter() -> None:
@@ -95,8 +91,19 @@ def reset_year_filter() -> None:
         except Exception:
             pass
 
+    _refresh_dashboards()
+
+
+def _refresh_dashboards() -> None:
+    """Clear caches and retarget forecast engines at the active year range."""
     try:
         st.cache_data.clear()
+    except Exception:
+        pass
+    try:
+        from core.timeline import apply_engine_years, sync_dashboard_widgets
+        apply_engine_years()
+        sync_dashboard_widgets()
     except Exception:
         pass
 
@@ -133,7 +140,7 @@ def filter_historical_df(df: pd.DataFrame, year_col: str = "calendar_year") -> p
 
 
 def filter_predicted_df(df: pd.DataFrame, year_col: str = "calendar_year") -> pd.DataFrame:
-    """Filter predicted/forecast DataFrame so starting year is >= start_year."""
+    """Filter historical inputs for forecast dashboards to [start_year, end_year]."""
     if df is None or df.empty:
         return df
 
@@ -146,9 +153,10 @@ def filter_predicted_df(df: pd.DataFrame, year_col: str = "calendar_year") -> pd
         else:
             return df
 
-    start_yr, _ = get_year_filter()
+    start_yr, end_yr = get_year_filter()
     try:
-        mask = pd.to_numeric(df[col], errors="coerce") >= start_yr
+        years = pd.to_numeric(df[col], errors="coerce")
+        mask = (years >= start_yr) & (years <= end_yr)
         return df[mask].copy()
     except Exception:
         return df
