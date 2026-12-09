@@ -1,7 +1,8 @@
-"""Executive Landing Command Center for the Pakistan National Energy Analytics Platform."""
+"""Executive Landing Home Page for the Pakistan National Energy Analytics Platform."""
 
 from __future__ import annotations
 
+import html
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -15,6 +16,7 @@ from core.energy_overview import (
     record_counts,
     supply_demand_history,
 )
+from core.policy_alerts import evaluate_policy_alerts
 from core.queries import (
     Q_CO2,
     Q_ECONOMIC,
@@ -24,11 +26,17 @@ from core.queries import (
     Q_PRIMARY_SUPPLY,
     Q_RENEWABLE_ENERGY,
 )
-from core.policy_alerts import evaluate_policy_alerts
+from core.reporting import (
+    record_chart,
+    record_filters,
+    record_insights,
+    record_kpi,
+    record_table,
+    scale_frame,
+)
+from core.timeline import LEAD_YEARS, forecast_start, projection_year
 from core.unit_slicer import get_units, render_sidebar_unit_slicer
 from core.units import display_factor
-from core.reporting import record_chart, record_filters, record_insights, record_kpi, record_table, scale_frame
-from core.timeline import forecast_start, projection_year
 from core.year_filter import filter_historical_df, get_year_filter
 from dashboards.registry import DASHBOARDS
 
@@ -38,10 +46,11 @@ from .charts import (
     visual3_co2_bars,
     visual4_generation_trajectory,
 )
+from .config import FALLBACK_RING, FUEL_COLOURS
 
 _CHART_CONFIG = {"displayModeBar": False}
 
-# QUESTION METADATA ARCHITECTURE & COLOR PALETTE
+# QUESTION & TOOL METADATA ARCHITECTURE
 QUESTION_METADATA = {
     "q1": {
         "pillar": "Supply & Demand",
@@ -51,9 +60,6 @@ QUESTION_METADATA = {
         "border_color": "rgba(0, 166, 251, 0.4)",
         "chip_bg": "rgba(0, 166, 251, 0.12)",
         "chip_text": "#7DD3FC",
-        "btn_from": "#00A6FB",
-        "btn_to": "#0284C7",
-        "tag": "Econometric Modeling",
         "code_display": "Q-01",
         "short_title": "Which Indicators Move Together",
         "strategic_question": "See which energy and economic figures rise or fall together, and how steady those links stay over time.",
@@ -67,12 +73,9 @@ QUESTION_METADATA = {
         "border_color": "rgba(16, 185, 129, 0.4)",
         "chip_bg": "rgba(16, 185, 129, 0.12)",
         "chip_text": "#6EE7B7",
-        "btn_from": "#10B981",
-        "btn_to": "#059669",
-        "tag": "Scenario Simulation",
         "code_display": "Q-02",
         "short_title": "Adding More Solar and Wind",
-        "strategic_question": "Compare what happens if we build more solar and wind: cleaner power and less spent on imported gas.",
+        "strategic_question": "Compare five clean-energy expansion scenarios up to 2035: power mix, CO₂ avoided, and gas import bills saved.",
         "methods": ["Scenario Compare", "CO₂ Saved", "Import Bills Saved"],
     },
     "q3": {
@@ -83,12 +86,9 @@ QUESTION_METADATA = {
         "border_color": "rgba(245, 158, 11, 0.4)",
         "chip_bg": "rgba(245, 158, 11, 0.12)",
         "chip_text": "#FCD34D",
-        "btn_from": "#F59E0B",
-        "btn_to": "#D97706",
-        "tag": "Diagnostic Audit",
         "code_display": "Q-03",
         "short_title": "National Targets vs Reality",
-        "strategic_question": "Check national energy targets against what is really happening, and see where the system falls short.",
+        "strategic_question": "Check national energy targets against reported performance to 2035, and pinpoint where the system falls short.",
         "methods": ["Loss Scorecard", "Import Share", "Target Gap"],
     },
     "q4": {
@@ -99,12 +99,9 @@ QUESTION_METADATA = {
         "border_color": "rgba(0, 166, 251, 0.4)",
         "chip_bg": "rgba(0, 166, 251, 0.12)",
         "chip_text": "#7DD3FC",
-        "btn_from": "#00A6FB",
-        "btn_to": "#0284C7",
-        "tag": "Long-Term Forecasting",
         "code_display": "Q-04",
         "short_title": "Future Energy Demand",
-        "strategic_question": "How much energy the country will need up to 2035, based on economic growth and population.",
+        "strategic_question": "How much energy the country will need up to 2035, driven by GDP growth, population, and sector trends.",
         "methods": ["GDP Drivers", "Sector Split", "Low / Base / High"],
     },
     "q5": {
@@ -115,12 +112,9 @@ QUESTION_METADATA = {
         "border_color": "rgba(0, 166, 251, 0.4)",
         "chip_bg": "rgba(0, 166, 251, 0.12)",
         "chip_text": "#7DD3FC",
-        "btn_from": "#00A6FB",
-        "btn_to": "#0284C7",
-        "tag": "Supply Adequacy",
         "code_display": "Q-05",
         "short_title": "Future Energy Supply",
-        "strategic_question": "Whether supply and power capacity can keep up with demand up to 2035.",
+        "strategic_question": "Whether primary supply and electricity capacity can keep up with demand up to 2035.",
         "methods": ["Fuel Trajectory", "Generation Mix", "Spare Capacity"],
     },
     "q6": {
@@ -131,13 +125,10 @@ QUESTION_METADATA = {
         "border_color": "rgba(245, 158, 11, 0.4)",
         "chip_bg": "rgba(245, 158, 11, 0.12)",
         "chip_text": "#FCD34D",
-        "btn_from": "#F59E0B",
-        "btn_to": "#D97706",
-        "tag": "Supply Chain Efficiency",
         "code_display": "Q-06",
         "short_title": "Fuel and Supply Chain Efficiency",
-        "strategic_question": "Where fuel is wasted, how fast local gas is running out, and how much clean power we throw away.",
-        "methods": ["Efficiency Scorecard", "Gas Depletion", "Wasted Output"],
+        "strategic_question": "Where fuel is wasted, how fast local gas is depleting, and how effectively clean plants are utilized.",
+        "methods": ["Efficiency Scorecard", "Gas Depletion", "Grid Losses"],
     },
     "q7": {
         "pillar": "Cost & Dispatch",
@@ -147,12 +138,9 @@ QUESTION_METADATA = {
         "border_color": "rgba(167, 139, 250, 0.4)",
         "chip_bg": "rgba(167, 139, 250, 0.12)",
         "chip_text": "#DDD6FE",
-        "btn_from": "#A78BFA",
-        "btn_to": "#7C3AED",
-        "tag": "Financial Economics",
         "code_display": "Q-07",
         "short_title": "Cost of Power Generation",
-        "strategic_question": "What it costs to buy power from each technology, and how fuel price swings change consumer bills.",
+        "strategic_question": "What it costs to buy power from each technology, and how fuel price swings shift the 2035 bill.",
         "methods": ["Cost by Technology", "Fuel Price Shocks", "Tariff Impact"],
     },
     "q8": {
@@ -163,13 +151,10 @@ QUESTION_METADATA = {
         "border_color": "rgba(16, 185, 129, 0.4)",
         "chip_bg": "rgba(16, 185, 129, 0.12)",
         "chip_text": "#6EE7B7",
-        "btn_from": "#10B981",
-        "btn_to": "#059669",
-        "tag": "Strategic Optimization",
         "code_display": "Q-08",
         "short_title": "Sustainable Energy Strategy",
-        "strategic_question": "The best mix of policies to grow cleanly, compared with carrying on as usual to 2035.",
-        "methods": ["4-Part Index", "Policy Package", "Trade-offs"],
+        "strategic_question": "The highest-value mix of policies to grow cleanly within budget, compared with carrying on as usual to 2035.",
+        "methods": ["4-Part Index", "Policy Package", "Budget Trade-offs"],
     },
     "q9": {
         "pillar": "Grid & Infrastructure",
@@ -179,13 +164,10 @@ QUESTION_METADATA = {
         "border_color": "rgba(245, 158, 11, 0.4)",
         "chip_bg": "rgba(245, 158, 11, 0.12)",
         "chip_text": "#FCD34D",
-        "btn_from": "#F59E0B",
-        "btn_to": "#D97706",
-        "tag": "Operational Diagnostics",
         "code_display": "Q-09",
         "short_title": "Day-to-Day Operating Problems",
-        "strategic_question": "Power plants running below capacity, seasonal gas shortages, and contract rules that waste fuel.",
-        "methods": ["Plant Utilization", "Gas Shortfall", "Take-or-Pay Cost"],
+        "strategic_question": "Power plants running below capacity, seasonal gas shortfalls, and operational bottlenecks binding supply.",
+        "methods": ["Plant Utilization", "Gas Shortfall", "Binding Risks"],
     },
     "q10": {
         "pillar": "Cost & Dispatch",
@@ -195,13 +177,36 @@ QUESTION_METADATA = {
         "border_color": "rgba(167, 139, 250, 0.4)",
         "chip_bg": "rgba(167, 139, 250, 0.12)",
         "chip_text": "#DDD6FE",
-        "btn_from": "#A78BFA",
-        "btn_to": "#7C3AED",
-        "tag": "Constrained Optimization",
         "code_display": "Q-10",
-        "short_title": "Cheapest Way to Run Power Plants",
-        "strategic_question": "Work out the lowest-cost, low-carbon way to run power plants while respecting limits for each sector.",
+        "short_title": "Optimal Resource Allocation",
+        "strategic_question": "Work out the lowest-cost, low-carbon way to meet 2035 electricity demand while balancing security limits.",
         "methods": ["Least-Cost Solver", "Dispatch Order", "Carbon Limits"],
+    },
+    "what_if_analysis": {
+        "pillar": "Mining & Data",
+        "pillar_id": "p5",
+        "pillar_color": "#22D3EE",
+        "glow_color": "rgba(34, 211, 238, 0.22)",
+        "border_color": "rgba(34, 211, 238, 0.4)",
+        "chip_bg": "rgba(34, 211, 238, 0.12)",
+        "chip_text": "#A5F3FC",
+        "code_display": "RULE",
+        "short_title": "What-If Analysis & WisRule",
+        "strategic_question": "Discover multi-dimensional association rules linking GDP, hydro share, savings, and sustainability across cohorts.",
+        "methods": ["WisRule Engine", "Cohort Mining", "Context Rules"],
+    },
+    "data_entry": {
+        "pillar": "Mining & Data",
+        "pillar_id": "p5",
+        "pillar_color": "#22D3EE",
+        "glow_color": "rgba(34, 211, 238, 0.22)",
+        "border_color": "rgba(34, 211, 238, 0.4)",
+        "chip_bg": "rgba(34, 211, 238, 0.12)",
+        "chip_text": "#A5F3FC",
+        "code_display": "DATA",
+        "short_title": "Manage & Filter Energy Data",
+        "strategic_question": "Add new annual records, edit or restore years, and set the global year range that drives all live forecasts.",
+        "methods": ["Add / Edit Year", "Global Year Filter", "Live Horizon Sync"],
     },
 }
 
@@ -209,34 +214,35 @@ PILLARS = [
     {
         "id": "p1",
         "short_name": "Supply & Demand",
-        "title": "Supply & Demand",
         "color": "#00A6FB",
         "keys": ["q1", "q4", "q5"],
     },
     {
         "id": "p2",
         "short_name": "Clean Energy",
-        "title": "Clean Energy",
         "color": "#10B981",
         "keys": ["q2", "q8"],
     },
     {
         "id": "p3",
         "short_name": "Grid & Infrastructure",
-        "title": "Grid & Infrastructure",
         "color": "#F59E0B",
         "keys": ["q3", "q6", "q9"],
     },
     {
         "id": "p4",
         "short_name": "Cost & Dispatch",
-        "title": "Cost & Dispatch",
         "color": "#A78BFA",
         "keys": ["q7", "q10"],
     },
+    {
+        "id": "p5",
+        "short_name": "Mining & Data",
+        "color": "#22D3EE",
+        "keys": ["what_if_analysis", "data_entry"],
+    },
 ]
 
-# VIBRANT & BALANCED CSS ARCHITECTURE
 _HOME_CSS = """
 <style>
 /* ---------------- Equal Column Stretch ---------------- */
@@ -249,6 +255,238 @@ _HOME_CSS = """
     height: 100% !important;
 }
 
+/* ---------------- Landing Hero Banner ---------------- */
+.home-hero-shell {
+    position: relative;
+    overflow: hidden;
+    border-radius: 14px;
+    padding: 24px 26px;
+    margin-bottom: 18px;
+    background:
+        radial-gradient(circle at 8% 12%, rgba(0, 166, 251, 0.22) 0%, transparent 45%),
+        radial-gradient(circle at 92% 18%, rgba(16, 185, 129, 0.18) 0%, transparent 42%),
+        linear-gradient(135deg, rgba(20, 27, 41, 0.98) 0%, rgba(11, 15, 23, 0.99) 100%);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.home-hero-shell::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, #10B981, #00A6FB, #22D3EE, #F59E0B, #A78BFA);
+    background-size: 300% 100%;
+    animation: gradientShift 8s ease infinite;
+}
+.home-hero-grid {
+    display: grid;
+    grid-template-columns: 1.55fr 1fr;
+    gap: 24px;
+    align-items: center;
+}
+@media (max-width: 980px) {
+    .home-hero-grid {
+        grid-template-columns: 1fr;
+    }
+}
+.hero-kicker-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+.hero-kicker-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.9px;
+    text-transform: uppercase;
+    color: #7DD3FC;
+    background: rgba(0, 166, 251, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    padding: 4px 11px;
+    border-radius: 999px;
+}
+.hero-live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #6EE7B7;
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    padding: 4px 11px;
+    border-radius: 999px;
+    font-family: 'JetBrains Mono', monospace;
+}
+.hero-live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #10B981;
+    box-shadow: 0 0 8px #10B981;
+}
+.hero-main-title {
+    font-size: 28px;
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: -0.5px;
+    color: #FFFFFF;
+    margin: 0 0 10px 0;
+}
+.hero-main-title span {
+    background: linear-gradient(90deg, #38BDF8 0%, #34D399 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+.hero-lead-copy {
+    color: #CBD5E1;
+    font-size: 13.5px;
+    line-height: 1.65;
+    margin: 0 0 16px 0;
+    max-width: 760px;
+}
+.hero-cta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+a.hero-cta-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none !important;
+    transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+a.hero-cta-btn:hover {
+    transform: translateY(-2px);
+}
+a.hero-cta-primary {
+    color: #06131F !important;
+    background: linear-gradient(135deg, #38BDF8 0%, #34D399 100%);
+    box-shadow: 0 6px 18px rgba(0, 166, 251, 0.28);
+}
+a.hero-cta-secondary {
+    color: #E2E8F0 !important;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+}
+a.hero-cta-secondary:hover {
+    border-color: rgba(56, 189, 248, 0.45);
+    background: rgba(56, 189, 248, 0.1);
+}
+.hero-scope-panel {
+    background: rgba(9, 13, 21, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 12px;
+    padding: 14px 16px;
+}
+.hero-scope-head {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.9px;
+    text-transform: uppercase;
+    color: #94A3B8;
+    margin-bottom: 10px;
+}
+.hero-scope-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+.hero-stat-tile {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 9px;
+    padding: 10px 11px;
+}
+.hero-stat-label {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #94A3B8;
+    margin-bottom: 3px;
+}
+.hero-stat-val {
+    font-size: 15px;
+    font-weight: 800;
+    color: #F8FAFC;
+    font-family: 'JetBrains Mono', monospace;
+    line-height: 1.2;
+}
+.hero-stat-sub {
+    font-size: 10.5px;
+    color: #7DD3FC;
+    margin-top: 2px;
+}
+
+/* ---------------- Platform Capabilities Strip ---------------- */
+.cap-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin: 4px 0 18px 0;
+}
+@media (max-width: 980px) {
+    .cap-grid {
+        grid-template-columns: 1fr;
+    }
+}
+.cap-card {
+    border-radius: 10px;
+    padding: 14px 16px;
+    background: linear-gradient(145deg, rgba(22, 29, 43, 0.92) 0%, rgba(12, 16, 25, 0.97) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+}
+.cap-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.cap-step {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    font-family: 'JetBrains Mono', monospace;
+    padding: 2px 8px;
+    border-radius: 5px;
+}
+.cap-title {
+    font-size: 14px;
+    font-weight: 800;
+    color: #F8FAFC;
+    margin: 0;
+}
+.cap-desc {
+    font-size: 12px;
+    color: #94A3B8;
+    line-height: 1.5;
+    margin: 0;
+}
+.cap-links {
+    font-size: 11px;
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+}
+
 /* ---------------- Section Divider Title ---------------- */
 .exec-sect-line {
     display: flex;
@@ -258,7 +496,6 @@ _HOME_CSS = """
     padding-bottom: 8px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
-/* The first block sits directly under the shared header card -- keep it tight. */
 .exec-sect-line.sect-first { margin-top: 2px; }
 .exec-sect-line .sect-title-left {
     display: flex;
@@ -296,7 +533,7 @@ _HOME_CSS = """
     border-radius: 6px;
 }
 
-/* ---------------- Headline KPI Cards (same skin as the header card) ---------------- */
+/* ---------------- Headline KPI Cards ---------------- */
 .kpi-row-card {
     position: relative;
     overflow: hidden;
@@ -314,7 +551,6 @@ _HOME_CSS = """
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
-/* Animated accent strip, mirroring the header card's bottom edge. */
 .kpi-row-card::after {
     content: '';
     position: absolute;
@@ -331,22 +567,18 @@ _HOME_CSS = """
     border-color: var(--acc-a);
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
 }
-
 .kpi-card-blue  { --acc-a: #00A6FB; --acc-b: #2ECC71; }
 .kpi-card-amber { --acc-a: #F4A300; --acc-b: #FB7185; }
 .kpi-card-green { --acc-a: #2ECC71; --acc-b: #00A6FB; }
 .kpi-card-red   { --acc-a: #F43F5E; --acc-b: #F4A300; }
-
 .kpi-card-blue  .kpi-row-val { color: #38BDF8; }
 .kpi-card-amber .kpi-row-val { color: #FBBF24; }
 .kpi-card-green .kpi-row-val { color: #34D399; }
 .kpi-card-red   .kpi-row-val { color: #FB7185; }
-
 .kpi-card-blue  .kpi-row-code { background: rgba(0, 166, 251, 0.14);  color: #38BDF8; border: 1px solid rgba(0, 166, 251, 0.35); }
 .kpi-card-amber .kpi-row-code { background: rgba(245, 158, 11, 0.14); color: #FBBF24; border: 1px solid rgba(245, 158, 11, 0.35); }
 .kpi-card-green .kpi-row-code { background: rgba(16, 185, 129, 0.14); color: #34D399; border: 1px solid rgba(16, 185, 129, 0.35); }
 .kpi-card-red   .kpi-row-code { background: rgba(239, 68, 68, 0.14);  color: #FB7185; border: 1px solid rgba(239, 68, 68, 0.35); }
-
 .kpi-row-top {
     display: flex;
     justify-content: space-between;
@@ -432,24 +664,38 @@ _HOME_CSS = """
     text-overflow: ellipsis;
 }
 
-/* ---------------- Colorful Module Cards (One Balanced Row Per Pillar) ---------------- */
+/* ---------------- Module Directory Grid ---------------- */
+.hub-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin-top: 6px;
+}
+@media (max-width: 1100px) {
+    .hub-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@media (max-width: 720px) {
+    .hub-grid {
+        grid-template-columns: 1fr;
+    }
+}
 .hub-card {
     border-radius: 10px;
-    padding: 14px 16px 14px 16px;
-    height: 212px !important;
-    min-height: 212px !important;
-    max-height: 212px !important;
-    box-sizing: border-box !important;
-    display: flex !important;
-    flex-direction: column !important;
-    justify-content: space-between !important;
+    padding: 14px 16px;
+    height: 196px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-    margin-bottom: 16px;
     position: relative;
     transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
 .hub-card:hover {
     transform: translateY(-2px);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
 }
 .hub-arrow {
     position: absolute;
@@ -465,7 +711,7 @@ _HOME_CSS = """
     font-weight: 700;
     cursor: pointer;
     text-decoration: none !important;
-    transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
     z-index: 5;
 }
 .hub-card:hover .hub-arrow {
@@ -484,7 +730,7 @@ _HOME_CSS = """
 .hub-top {
     display: flex;
     justify-content: space-between;
-    align-items: flex-start;
+    align-items: center;
     gap: 8px;
     margin-bottom: 6px;
 }
@@ -510,7 +756,7 @@ _HOME_CSS = """
     font-size: 14px;
     font-weight: 800;
     line-height: 1.3;
-    margin-bottom: 4px;
+    margin-bottom: 5px;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -521,7 +767,7 @@ _HOME_CSS = """
     font-size: 11.5px;
     line-height: 1.45;
     display: -webkit-box;
-    -webkit-line-clamp: 4;
+    -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
     margin-bottom: 8px;
@@ -591,12 +837,8 @@ _HOME_CSS = """
     padding: 4px 0;
     border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
-.sb-spec-row:last-child {
-    border-bottom: none;
-}
-.sb-spec-row span {
-    color: #94A3B8;
-}
+.sb-spec-row:last-child { border-bottom: none; }
+.sb-spec-row span { color: #94A3B8; }
 .sb-spec-row b {
     color: #38BDF8;
     font-family: 'JetBrains Mono', monospace;
@@ -636,9 +878,19 @@ _HOME_CSS = """
 /* ---------------- Colorful Takeaway Grid ---------------- */
 .takeaway-grid {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 14px;
     margin-top: 10px;
+}
+@media (max-width: 1050px) {
+    .takeaway-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@media (max-width: 640px) {
+    .takeaway-grid {
+        grid-template-columns: 1fr;
+    }
 }
 .takeaway-card {
     border-radius: 8px;
@@ -646,9 +898,7 @@ _HOME_CSS = """
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
     transition: transform 0.2s ease;
 }
-.takeaway-card:hover {
-    transform: translateY(-2px);
-}
+.takeaway-card:hover { transform: translateY(-2px); }
 .takeaway-card .lead-tag {
     font-size: 10px;
     font-weight: 800;
@@ -669,29 +919,24 @@ _HOME_CSS = """
     line-height: 1.55;
     margin: 0;
 }
-
-/* 4 Takeaway Card Color Themes */
 .tcard-blue {
     background: linear-gradient(145deg, rgba(0, 166, 251, 0.14) 0%, rgba(13, 22, 36, 0.95) 55%, rgba(10, 16, 26, 0.98) 100%);
     border: 1px solid rgba(0, 166, 251, 0.35);
     border-top: 3px solid #00A6FB;
 }
 .tcard-blue .lead-tag { color: #38BDF8; }
-
 .tcard-green {
     background: linear-gradient(145deg, rgba(16, 185, 129, 0.14) 0%, rgba(12, 28, 22, 0.95) 55%, rgba(8, 18, 14, 0.98) 100%);
     border: 1px solid rgba(16, 185, 129, 0.35);
     border-top: 3px solid #10B981;
 }
 .tcard-green .lead-tag { color: #34D399; }
-
 .tcard-amber {
     background: linear-gradient(145deg, rgba(245, 158, 11, 0.14) 0%, rgba(32, 24, 14, 0.95) 55%, rgba(18, 14, 10, 0.98) 100%);
     border: 1px solid rgba(245, 158, 11, 0.35);
     border-top: 3px solid #F59E0B;
 }
 .tcard-amber .lead-tag { color: #FBBF24; }
-
 .tcard-purple {
     background: linear-gradient(145deg, rgba(167, 139, 250, 0.14) 0%, rgba(24, 18, 36, 0.95) 55%, rgba(15, 11, 24, 0.98) 100%);
     border: 1px solid rgba(167, 139, 250, 0.35);
@@ -711,12 +956,8 @@ _HOME_CSS = """
     border-color: rgba(239, 68, 68, 0.35);
     box-shadow: 0 4px 20px rgba(239, 68, 68, 0.08);
 }
-.alert-strip-shell.has-amber {
-    border-color: rgba(245, 158, 11, 0.35);
-}
-.alert-strip-shell.all-clear {
-    border-color: rgba(16, 185, 129, 0.35);
-}
+.alert-strip-shell.has-amber { border-color: rgba(245, 158, 11, 0.35); }
+.alert-strip-shell.all-clear { border-color: rgba(16, 185, 129, 0.35); }
 .alert-strip-head {
     display: flex;
     align-items: center;
@@ -759,11 +1000,6 @@ _HOME_CSS = """
 .alert-pill-red   { background: rgba(239, 68, 68, 0.16);  color: #FCA5A5; border: 1px solid rgba(239, 68, 68, 0.35); }
 .alert-pill-amber { background: rgba(245, 158, 11, 0.16); color: #FCD34D; border: 1px solid rgba(245, 158, 11, 0.35); }
 .alert-pill-green { background: rgba(16, 185, 129, 0.16); color: #6EE7B7; border: 1px solid rgba(16, 185, 129, 0.35); }
-.alert-head-meta {
-    color: #94A3B8;
-    font-size: 10.5px;
-    font-weight: 500;
-}
 .alert-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -852,7 +1088,7 @@ a.alert-card-link {
 
 
 def _fmt(val, dec: int = 1) -> str:
-    """Format numbers safely, compacting big magnitudes (83.81M, not 83,810,000.0)."""
+    """Format numbers safely, compacting large magnitudes."""
     if val is None or not np.isfinite(val):
         return "n/a"
     v = float(val)
@@ -876,7 +1112,7 @@ def _delta_calc(now, then) -> tuple[str, str]:
 
 
 def _year_chip(year) -> str:
-    """The year a figure really came from. Every card wears the year of its own."""
+    """Return the exact year a reading came from, or 'no reading'."""
     try:
         y = int(year)
     except (TypeError, ValueError):
@@ -890,17 +1126,50 @@ def _top_mix(mix, n: int = 2):
         return None, None
     top = mix.head(n)
     text = " &bull; ".join(
-        f"{row.source_name} {row.share_pct:.0f}%" for row in top.itertuples())
+        f"{html.escape(str(row.source_name))} {row.share_pct:.0f}%" for row in top.itertuples()
+    )
     return text, int(mix["calendar_year"].iloc[0])
 
 
+def _fuel_color(name: str, index: int) -> str:
+    """Match a fuel source name to the platform palette."""
+    low = str(name).lower()
+    for needle, color in FUEL_COLOURS:
+        if needle in low:
+            return color
+    return FALLBACK_RING[index % len(FALLBACK_RING)]
+
+
+def _latest_paired_losses(hist_sd: pd.DataFrame) -> dict | None:
+    """Return same-year primary supply, final consumption, and transformation loss."""
+    if hist_sd is None or hist_sd.empty:
+        return None
+    paired = hist_sd.dropna(
+        subset=["total_primary_supply_toe", "total_final_consumption_toe"]
+    )
+    paired = paired[paired["total_primary_supply_toe"] > 0]
+    if paired.empty:
+        return None
+    row = paired.iloc[-1]
+    sup = float(row["total_primary_supply_toe"])
+    dem = float(row["total_final_consumption_toe"])
+    gap = sup - dem
+    return {
+        "year": int(row["calendar_year"]),
+        "supply_toe": sup,
+        "demand_toe": dem,
+        "gap_toe": gap,
+        "loss_pct": (gap / sup) * 100.0,
+    }
+
+
 def sidebar() -> None:
-    """Renders the colorful executive sidebar for the landing Home dashboard."""
+    """Render the sidebar coverage summary and unit selector for Home."""
     st.sidebar.markdown("""
     <div class="sidebar-brand-card">
         <div class="sbc-title">Pakistan Energy Analytics</div>
-        <div class="sbc-sub">National Energy Dashboard</div>
-        <div class="sbc-status"><span class="status-dot"></span> DATABASE ONLINE &bull; PORT 3306</div>
+        <div class="sbc-sub">National Energy Decision Hub</div>
+        <div class="sbc-status"><span class="status-dot"></span> LIVE WAREHOUSE &bull; 5-YR ENGINE</div>
     </div>
     """, unsafe_allow_html=True)
 
@@ -913,16 +1182,15 @@ def sidebar() -> None:
         <div class="sb-spec-row"><span>History</span><b>{hist_label}</b></div>
         <div class="sb-spec-row"><span>Forecasts</span><b>{fc_label}</b></div>
         <div class="sb-spec-row"><span>Data Sources</span><b>5 Authorities</b></div>
-        <div class="sb-spec-row"><span>Dashboards</span><b>10 Analyses</b></div>
+        <div class="sb-spec-row"><span>Modules</span><b>10 + WisRule</b></div>
     </div>
     """, unsafe_allow_html=True)
 
-    # The slicer draws its own "Unit Selection" heading, like every other dashboard.
     render_sidebar_unit_slicer(["energy", "electricity", "emission"], in_expander=False)
 
 
 def render() -> None:
-    """Renders the executive landing dashboard with vibrant color themes."""
+    """Render the landing Home page introducing the platform and live national energy outlook."""
     st.markdown(_HOME_CSS, unsafe_allow_html=True)
 
     # 1. Data Ingestion
@@ -940,8 +1208,9 @@ def render() -> None:
     mix = fuel_mix_latest(ps)
     snap = headline_snapshot(ov, ge, re, ec, co2)
     rc = record_counts(hist_sd, hist_co2, mix)
+    paired_losses = _latest_paired_losses(hist_sd)
 
-    # Units
+    # Units & Timeline
     units = get_units()
     u_energy = units.get("energy", "TOE")
     f_energy = display_factor("energy", u_energy)
@@ -950,14 +1219,86 @@ def render() -> None:
     u_co2 = units.get("emission", "t")
     f_co2 = display_factor("emission", u_co2)
 
-    # 2. Colorful Strictly Balanced Headline KPI Cards (the page header is the shared
-    st.markdown("""
+    s_f, e_f = get_year_filter()
+    first_yr = rc.get("first_year") or s_f
+    last_yr = rc.get("last_year") or e_f
+    n_years = rc.get("n_years") or max(1, int(last_yr) - int(first_yr) + 1)
+    fc_start = forecast_start()
+    proj_yr = projection_year()
+
+    # 2. Landing Hero Banner (Clearly explains what the project does on first open)
+    hero_html = (
+        '<div class="home-hero-shell">'
+        '<div class="home-hero-grid">'
+        '<div>'
+        '<div class="hero-kicker-row">'
+        '<span class="hero-kicker-pill">Pakistan National Energy Analytics Platform</span>'
+        f'<span class="hero-live-pill"><span class="hero-live-dot"></span>{s_f}–{e_f} History &bull; {fc_start}–{proj_yr} Forecast</span>'
+        '</div>'
+        f'<h1 class="hero-main-title">Pakistan Energy Outlook: <span>History, Forecasts &amp; Policy Decisions</span></h1>'
+        '<p class="hero-lead-copy">'
+        f'An interactive decision-support platform unifying <b>{n_years} years of national energy data ({first_yr}–{last_yr})</b> '
+        f'with a live <b>{LEAD_YEARS}-year forecasting engine ({fc_start}–{proj_yr})</b>. '
+        'Explore 10 strategic energy questions covering supply, demand, clean-energy transitions, grid losses, '
+        'generation costs, and least-cost dispatch — plus WisRule pattern discovery and live year management.'
+        '</p>'
+        '<div class="hero-cta-row">'
+        '<a href="?nav=q4" target="_self" class="hero-cta-btn hero-cta-primary">Explore Demand Forecast (Q4) &#x2192;</a>'
+        '<a href="?nav=q2" target="_self" class="hero-cta-btn hero-cta-secondary">Renewable Scenarios (Q2)</a>'
+        '<a href="?nav=q10" target="_self" class="hero-cta-btn hero-cta-secondary">Least-Cost Dispatch (Q10)</a>'
+        '<a href="?nav=data_entry" target="_self" class="hero-cta-btn hero-cta-secondary">Manage &amp; Filter Data</a>'
+        '</div>'
+        '</div>'
+        '<div class="hero-scope-panel">'
+        '<div class="hero-scope-head">Platform Scope at a Glance</div>'
+        '<div class="hero-scope-grid">'
+        f'<div class="hero-stat-tile"><div class="hero-stat-label">Reported History</div><div class="hero-stat-val">{s_f}–{e_f}</div><div class="hero-stat-sub">{n_years} calendar years</div></div>'
+        f'<div class="hero-stat-tile"><div class="hero-stat-label">{LEAD_YEARS}-Yr Projection</div><div class="hero-stat-val">{fc_start}–{proj_yr}</div><div class="hero-stat-sub">Follows active year</div></div>'
+        '<div class="hero-stat-tile"><div class="hero-stat-label">Analysis Suite</div><div class="hero-stat-val">12 Modules</div><div class="hero-stat-sub">Q1–Q10 &bull; WisRule &bull; Data</div></div>'
+        '<div class="hero-stat-tile"><div class="hero-stat-label">Trusted Data</div><div class="hero-stat-val">5 Sources</div><div class="hero-stat-sub">HDIP &bull; NEPRA &bull; OGRA &bull; Ember &bull; IMF</div></div>'
+        '</div>'
+        '</div>'
+        '</div>'
+        '</div>'
+    )
+    st.markdown(hero_html, unsafe_allow_html=True)
+
+    # 3. Platform Capabilities Strip (3-step orientation for new visitors)
+    cap_html = (
+        '<div class="cap-grid">'
+        '<div class="cap-card" style="border-top: 3px solid #00A6FB;">'
+        '<div>'
+        '<div class="cap-top"><h3 class="cap-title">1. Track History &amp; Bottlenecks</h3><span class="cap-step" style="background:rgba(0,166,251,0.14);color:#38BDF8;">Audit</span></div>'
+        '<p class="cap-desc">Inspect historical energy balances, fuel dependencies, transmission losses, and operational plant constraints against national policy benchmarks.</p>'
+        '</div>'
+        '<div class="cap-links" style="color:#38BDF8;">Dashboards: Q1 &bull; Q3 &bull; Q6 &bull; Q9</div>'
+        '</div>'
+        '<div class="cap-card" style="border-top: 3px solid #10B981;">'
+        '<div>'
+        f'<div class="cap-top"><h3 class="cap-title">2. Forecast the Next {LEAD_YEARS} Years</h3><span class="cap-step" style="background:rgba(16,185,129,0.14);color:#34D399;">{fc_start}–{proj_yr}</span></div>'
+        f'<p class="cap-desc">Model GDP-driven energy demand, electricity supply adequacy, clean-energy pathways, and producer generation bills through {proj_yr}.</p>'
+        '</div>'
+        '<div class="cap-links" style="color:#34D399;">Dashboards: Q2 &bull; Q4 &bull; Q5 &bull; Q7</div>'
+        '</div>'
+        '<div class="cap-card" style="border-top: 3px solid #A78BFA;">'
+        '<div>'
+        '<div class="cap-top"><h3 class="cap-title">3. Optimize, Mine &amp; Manage</h3><span class="cap-step" style="background:rgba(167,139,250,0.14);color:#C4B5FD;">Decide</span></div>'
+        '<p class="cap-desc">Optimize power-plant dispatch and sustainability budgets, discover WisRule policy associations, or add and filter annual records live.</p>'
+        '</div>'
+        '<div class="cap-links" style="color:#C4B5FD;">Modules: Q8 &bull; Q10 &bull; WisRule &bull; Data</div>'
+        '</div>'
+        '</div>'
+    )
+    st.markdown(cap_html, unsafe_allow_html=True)
+
+    # 4. Headline National Energy Snapshot (4 Balanced KPI Cards)
+    st.markdown(f"""
     <div class="exec-sect-line sect-first">
         <div class="sect-title-left">
             <div class="sect-bar"></div>
             <div>
                 <h2>National Energy Snapshot</h2>
-                <p>Latest figures, compared with where they stood 10 years ago</p>
+                <p>Latest reported figures in the {s_f}–{e_f} window, compared against 10 years prior</p>
             </div>
         </div>
         <div class="sect-badge">At a Glance</div>
@@ -966,20 +1307,19 @@ def render() -> None:
 
     c1, c2, c3, c4 = st.columns(4)
 
-    # Card 1: Primary Supply (TPES) - Electric Blue
+    # Card 1: Primary Supply (TPES)
     with c1:
         sup_now = snap.get("supply_toe")
         sup_then = snap.get("supply_then")
         pill_txt, pill_cls = _delta_calc(sup_now, sup_then)
         val_str = _fmt(sup_now * f_energy if sup_now else None)
         mix_note, mix_year = _top_mix(mix)
-        sup_ctx = (f"{mix_note} \u2022 {mix_year}" if mix_note
-                   else "no reported mix")
+        sup_ctx = (f"{mix_note} &bull; {mix_year}" if mix_note else "no reported mix")
         st.markdown(f"""
         <div class="kpi-row-card kpi-card-blue">
             <div class="kpi-row-top">
                 <span class="kpi-row-code">[TPES]</span>
-                <span class="kpi-row-label">Primary Supply \u00b7 {_year_chip(snap.get('supply_year'))}</span>
+                <span class="kpi-row-label">Primary Supply &middot; {_year_chip(snap.get('supply_year'))}</span>
             </div>
             <div class="kpi-row-val">{val_str}<small>{u_energy}</small></div>
             <div class="kpi-row-bottom">
@@ -989,22 +1329,22 @@ def render() -> None:
         </div>
         """, unsafe_allow_html=True)
 
-    # Card 2: Final Consumption (TFC) - Amber Sunset
+    # Card 2: Final Consumption (TFC)
     with c2:
         dem_now = snap.get("demand_toe")
         dem_then = snap.get("demand_then")
         pill_txt, pill_cls = _delta_calc(dem_now, dem_then)
         val_str = _fmt(dem_now * f_energy if dem_now else None)
-        gap_ok = (sup_now is not None and dem_now is not None
-                  and np.isfinite(sup_now) and np.isfinite(dem_now) and sup_now > 0)
-        gap_val = (sup_now - dem_now) / sup_now * 100.0 if gap_ok else None
-        gap_txt = (f"Losses: {gap_val:.0f}%" if gap_val is not None
-                   else "no supply/use pair to compare")
+        gap_txt = (
+            f"Losses: {paired_losses['loss_pct']:.0f}% ({paired_losses['year']})"
+            if paired_losses is not None
+            else "no supply/use pair to compare"
+        )
         st.markdown(f"""
         <div class="kpi-row-card kpi-card-amber">
             <div class="kpi-row-top">
                 <span class="kpi-row-code">[TFC]</span>
-                <span class="kpi-row-label">Final Consumption \u00b7 {_year_chip(snap.get('demand_year'))}</span>
+                <span class="kpi-row-label">Final Consumption &middot; {_year_chip(snap.get('demand_year'))}</span>
             </div>
             <div class="kpi-row-val">{val_str}<small>{u_energy}</small></div>
             <div class="kpi-row-bottom">
@@ -1014,7 +1354,7 @@ def render() -> None:
         </div>
         """, unsafe_allow_html=True)
 
-    # Card 3: Power Generation - Neon Emerald
+    # Card 3: Power Generation
     with c3:
         gen_now = snap.get("generation_gwh")
         gen_then = snap.get("generation_then")
@@ -1022,8 +1362,7 @@ def render() -> None:
         val_str = _fmt(gen_now * f_elec if gen_now else None)
         re_pct = snap.get("re_share_pct")
         if re_pct is not None and np.isfinite(re_pct):
-            clean_txt = (f"Clean {re_pct:.0f}% \u00b7 "
-                         f"{_year_chip(snap.get('re_share_year'))}")
+            clean_txt = f"Clean {re_pct:.0f}% &middot; {_year_chip(snap.get('re_share_year'))}"
             clean_cls = "good"
         else:
             clean_txt, clean_cls = "no clean-share reading", "neutral"
@@ -1031,7 +1370,7 @@ def render() -> None:
         <div class="kpi-row-card kpi-card-green">
             <div class="kpi-row-top">
                 <span class="kpi-row-code">[GRID]</span>
-                <span class="kpi-row-label">Power Generation \u00b7 {_year_chip(snap.get('gen_year'))}</span>
+                <span class="kpi-row-label">Power Generation &middot; {_year_chip(snap.get('gen_year'))}</span>
             </div>
             <div class="kpi-row-val">{val_str}<small>{u_elec}</small></div>
             <div class="kpi-row-bottom">
@@ -1041,7 +1380,7 @@ def render() -> None:
         </div>
         """, unsafe_allow_html=True)
 
-    # Card 4: Emissions Profile - Rose Crimson
+    # Card 4: Emissions Profile
     with c4:
         co2_now = snap.get("co2_t")
         co2_then = snap.get("co2_then")
@@ -1055,19 +1394,22 @@ def render() -> None:
         val_str = _fmt(co2_now * f_co2 if co2_now else None)
         co2_yr = snap.get("co2_year")
         gen_val = snap.get("generation_gwh")
-        # A carbon-intensity figure only means something when emissions and the power that caused them are from the same year
-        if (co2_now is not None and gen_val and np.isfinite(co2_now)
-                and np.isfinite(gen_val) and gen_val > 0
-                and co2_yr == snap.get("gen_year")):
-            int_txt = (f"{co2_now / gen_val:.2f} tCO\u2082 per GWh "
-                       f"\u00b7 {_year_chip(co2_yr)}")
+        if (
+            co2_now is not None
+            and gen_val
+            and np.isfinite(co2_now)
+            and np.isfinite(gen_val)
+            and gen_val > 0
+            and co2_yr == snap.get("gen_year")
+        ):
+            int_txt = f"{co2_now / gen_val:.2f} tCO₂ per GWh &middot; {_year_chip(co2_yr)}"
         else:
             int_txt = "no same-year emissions/power pair"
         st.markdown(f"""
         <div class="kpi-row-card kpi-card-red">
             <div class="kpi-row-top">
                 <span class="kpi-row-code">[CO2]</span>
-                <span class="kpi-row-label">Annual Emissions \u00b7 {_year_chip(co2_yr)}</span>
+                <span class="kpi-row-label">Annual Emissions &middot; {_year_chip(co2_yr)}</span>
             </div>
             <div class="kpi-row-val">{val_str}<small>{u_co2}</small></div>
             <div class="kpi-row-bottom">
@@ -1077,7 +1419,7 @@ def render() -> None:
         </div>
         """, unsafe_allow_html=True)
 
-    # 3. Admin Policy Alert Strip & Threshold Watchlist
+    # 5. Policy Alert Strip & Threshold Watchlist
     watchlist = evaluate_policy_alerts(
         overview_df=ov,
         primary_df=ps,
@@ -1100,7 +1442,7 @@ def render() -> None:
                 f'<a href="?nav={al["nav_key"]}" target="_self" class="alert-card-link">'
                 f'<div class="alert-card" style="border-left:3px solid {al["color"]};">'
                 f'<div class="alert-card-top">'
-                f'<span class="alert-card-name">{al["title"]}</span>'
+                f'<span class="alert-card-name">{html.escape(str(al["title"]))}</span>'
                 f'<span class="alert-card-yr">{al["year"]}</span>'
                 f'</div>'
                 f'<div class="alert-card-nums">'
@@ -1108,7 +1450,7 @@ def render() -> None:
                 f'<span class="alert-card-target">Target {al["target"]:.1f}%</span>'
                 f'</div>'
                 f'<div class="alert-card-foot">'
-                f'<span class="alert-sev-tag" style="background:{al["bg"]};color:{al["color"]};">{al["severity"]}</span>'
+                f'<span class="alert-sev-tag" style="background:{al["bg"]};color:{al["color"]};">{html.escape(str(al["severity"]))}</span>'
                 f'<span class="alert-inspect">&#x2192;</span>'
                 f'</div>'
                 f'</div></a>'
@@ -1131,14 +1473,74 @@ def render() -> None:
         )
         st.markdown(strip_html, unsafe_allow_html=True)
 
-    # 4. Signature Empirical Visualizations
+    # 6. Complete Platform Directory — Explore All Dashboards
     st.markdown("""
     <div class="exec-sect-line">
         <div class="sect-title-left">
             <div class="sect-bar"></div>
             <div>
-                <h2>25-Year Energy Trends</h2>
-                <p>How supply, fuels, emissions and power output changed over time</p>
+                <h2>Explore All Platform Modules</h2>
+                <p>All 10 strategic questions, WisRule discovery, and data management — click any card to open</p>
+            </div>
+        </div>
+        <div class="sect-badge">12 Modules</div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    pillar_labels = [f'{p["short_name"]} ({len(p["keys"])})' for p in PILLARS]
+    pillar_filter = st.radio(
+        "Filter modules by topic",
+        pillar_labels,
+        horizontal=True,
+        label_visibility="collapsed",
+        key="home_pillar_filter",
+    )
+
+    pillar_obj = next(p for p in PILLARS if pillar_filter.startswith(p["short_name"]))
+    display_keys = pillar_obj["keys"]
+    proj_str = str(proj_yr)
+
+    hub_cards_html = []
+    for q_key in display_keys:
+        meta = dict(QUESTION_METADATA.get(q_key, {}))
+        dash_entry = next((d for d in DASHBOARDS if d["key"] == q_key), None)
+        if not meta or not dash_entry:
+            continue
+        desc = (meta.get("strategic_question") or "").replace("2035", proj_str)
+        chips_html = "".join(
+            f'<span class="hub-chip" style="background: {meta["chip_bg"]}; color: {meta["chip_text"]}; border: 1px solid {meta["border_color"]};">{html.escape(m)}</span>'
+            for m in meta["methods"]
+        )
+        card_bg = (
+            f"radial-gradient(circle at 10% 0%, {meta['glow_color']} 0%, transparent 65%), "
+            "linear-gradient(150deg, rgba(22, 30, 46, 0.96) 0%, rgba(13, 17, 26, 0.98) 100%)"
+        )
+        hub_cards_html.append(
+            f'<a href="?nav={q_key}" target="_self" class="hub-card-link" title="Open {html.escape(meta["short_title"])}">'
+            f'<div class="hub-card" style="background: {card_bg}; border: 1px solid {meta["border_color"]}; border-left: 4px solid {meta["pillar_color"]}; cursor: pointer;">'
+            f'<div>'
+            f'<div class="hub-top">'
+            f'<span class="hub-code" style="background: {meta["glow_color"]}; color: {meta["pillar_color"]}; border: 1px solid {meta["border_color"]};">{meta["code_display"]}</span>'
+            f'<span class="hub-pillar-tag" style="color: {meta["pillar_color"]};">{html.escape(meta["pillar"])}</span>'
+            f'</div>'
+            f'<div class="hub-title">{html.escape(meta["short_title"])}</div>'
+            f'<div class="hub-desc">{html.escape(desc)}</div>'
+            f'</div>'
+            f'<div class="hub-chips">{chips_html}</div>'
+            f'<span class="hub-arrow" style="background: {meta["glow_color"]}; color: {meta["pillar_color"]}; border: 1px solid {meta["border_color"]};">&#x2192;</span>'
+            f'</div>'
+            f'</a>'
+        )
+    st.markdown(f'<div class="hub-grid">{"".join(hub_cards_html)}</div>', unsafe_allow_html=True)
+
+    # 7. Historical Energy Trends (4 Interactive Tabs)
+    st.markdown(f"""
+    <div class="exec-sect-line">
+        <div class="sect-title-left">
+            <div class="sect-bar"></div>
+            <div>
+                <h2>{n_years}-Year Historical Energy Trends ({first_yr}–{last_yr})</h2>
+                <p>How supply, fuel shares, CO₂ emissions, and electricity generation evolved over time</p>
             </div>
         </div>
         <div class="sect-badge">History</div>
@@ -1156,26 +1558,40 @@ def render() -> None:
         c_left, c_right = st.columns([2.3, 1])
         with c_left:
             fig_sd = visual1_supply_demand(hist_sd, u_energy, f_energy)
-            record_chart("Supply vs Use (25-Year Trend)", fig_sd, f"Total primary supply vs final consumption ({u_energy})")
-            st.plotly_chart(
+            record_chart(
+                f"Supply vs Use ({n_years}-Year Trend)",
                 fig_sd,
-                use_container_width=True,
-                config=_CHART_CONFIG
+                f"Total primary supply vs final consumption ({u_energy})",
             )
+            st.plotly_chart(fig_sd, use_container_width=True, config=_CHART_CONFIG)
         with c_right:
+            if paired_losses is not None:
+                loss_headline = f"{paired_losses['loss_pct']:.1f}% of supply"
+                loss_yr = paired_losses["year"]
+                gap_scaled = _fmt(paired_losses["gap_toe"] * f_energy)
+                loss_body = (
+                    f"In <b>{loss_yr}</b>, <b>{gap_scaled} {u_energy}</b> was lost between primary supply and "
+                    "end-use consumption due to thermal power conversion, refining losses, and grid transmission."
+                )
+            else:
+                loss_headline = "No paired reading"
+                loss_body = (
+                    "Select a wider year range containing both primary supply and final consumption readings "
+                    "to measure transformation and grid losses."
+                )
             st.markdown(f"""
             <div style="background: linear-gradient(145deg, rgba(0, 166, 251, 0.12) 0%, rgba(13, 22, 38, 0.95) 50%, rgba(10, 16, 26, 0.98) 100%); border: 1px solid rgba(0, 166, 251, 0.3); border-top: 3px solid #00A6FB; border-radius: 8px; padding: 16px; height: 100%; display: flex; flex-direction: column; justify-content: space-between;">
                 <div>
                     <div style="font-size: 11px; font-weight: 800; color: #38BDF8; letter-spacing: 0.8px; text-transform: uppercase;">Energy Lost on the Way</div>
                     <div style="font-size: 24px; font-weight: 800; color: #F8FAFC; font-family: 'JetBrains Mono', monospace; margin: 6px 0; text-shadow: 0 0 10px rgba(0,166,251,0.3);">
-                        34.4% of supply
+                        {loss_headline}
                     </div>
                     <p style="color: #CBD5E1; font-size: 11.5px; line-height: 1.6; margin: 0;">
-                        About a third of the energy we produce never reaches the user. Power plants lose most of it as heat, refining cuts the volume further, and the grid drops another 17-20% while moving electricity.
+                        {loss_body}
                     </p>
                 </div>
                 <div style="font-size: 11px; color: #94A3B8; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 10px;">
-                    <b style="color: #38BDF8;">Quick win:</b> Better power plants and stronger transmission lines can save about 6.2M TOE a year, with no new plants built.
+                    <b style="color: #38BDF8;">Inspect further:</b> Open <a href="?nav=q3" target="_self" style="color:#7DD3FC;text-decoration:none;font-weight:700;">Q3 Target Bottlenecks</a> or <a href="?nav=q6" target="_self" style="color:#7DD3FC;text-decoration:none;font-weight:700;">Q6 Supply Chain</a>.
                 </div>
             </div>
             """, unsafe_allow_html=True)
@@ -1185,64 +1601,46 @@ def render() -> None:
         with c_left2:
             fig_mix = visual2_fuel_donut(mix)
             record_chart("Primary Energy Fuel Mix", fig_mix, "Share of latest primary energy supply by source")
-            st.plotly_chart(
-                fig_mix,
-                use_container_width=True,
-                config=_CHART_CONFIG
-            )
+            st.plotly_chart(fig_mix, use_container_width=True, config=_CHART_CONFIG)
         with c_right2:
-            st.markdown("""
-            <div style="background: linear-gradient(145deg, rgba(16, 185, 129, 0.12) 0%, rgba(14, 28, 22, 0.95) 50%, rgba(9, 18, 14, 0.98) 100%); border: 1px solid rgba(16, 185, 129, 0.3); border-top: 3px solid #10B981; border-radius: 8px; padding: 16px; height: 100%;">
-                <div style="font-size: 11px; font-weight: 800; color: #34D399; letter-spacing: 0.8px; text-transform: uppercase; margin-bottom: 10px;">Where Our Energy Comes From</div>
-                <div style="display: flex; flex-direction: column; gap: 7px;">
-                    <div style="display: flex; justify-content: space-between; font-size: 11.5px; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 4px;">
-                        <span style="color: #38BDF8; font-weight: 600;">Natural Gas</span>
-                        <span style="color: #F8FAFC; font-weight: 700; font-family: 'JetBrains Mono', monospace;">42.1% &bull; 31.86M TOE</span>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; font-size: 11.5px; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 4px;">
-                        <span style="color: #FBBF24; font-weight: 600;">Petroleum & Oil</span>
-                        <span style="color: #F8FAFC; font-weight: 700; font-family: 'JetBrains Mono', monospace;">26.1% &bull; 19.75M TOE</span>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; font-size: 11.5px; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 4px;">
-                        <span style="color: #94A3B8; font-weight: 600;">Coal</span>
-                        <span style="color: #F8FAFC; font-weight: 700; font-family: 'JetBrains Mono', monospace;">13.0% &bull; 9.87M TOE</span>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; font-size: 11.5px; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 4px;">
-                        <span style="color: #2DD4BF; font-weight: 600;">Hydropower</span>
-                        <span style="color: #F8FAFC; font-weight: 700; font-family: 'JetBrains Mono', monospace;">10.8% &bull; 8.18M TOE</span>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; font-size: 11.5px; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 4px;">
-                        <span style="color: #C4B5FD; font-weight: 600;">Nuclear</span>
-                        <span style="color: #F8FAFC; font-weight: 700; font-family: 'JetBrains Mono', monospace;">6.3% &bull; 4.78M TOE</span>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding-bottom: 4px;">
-                        <span style="color: #34D399; font-weight: 600;">Renewables (Solar/Wind)</span>
-                        <span style="color: #F8FAFC; font-weight: 700; font-family: 'JetBrains Mono', monospace;">1.7% &bull; 1.29M TOE</span>
-                    </div>
-                </div>
-            </div>
-            """, unsafe_allow_html=True)
+            if mix is not None and not mix.empty:
+                mix_yr = int(mix["calendar_year"].iloc[0])
+                mix_rows_html = []
+                for idx_m, row in enumerate(mix.itertuples()):
+                    col_hex = _fuel_color(row.source_name, idx_m)
+                    val_disp = _fmt(float(row.supply_toe) * f_energy)
+                    border_css = "border-bottom: 1px solid rgba(255,255,255,0.06);" if idx_m < len(mix) - 1 else ""
+                    mix_rows_html.append(
+                        f'<div style="display: flex; justify-content: space-between; font-size: 11.5px; {border_css} padding-bottom: 4px;">'
+                        f'<span style="color: {col_hex}; font-weight: 600;">{html.escape(str(row.source_name))}</span>'
+                        f'<span style="color: #F8FAFC; font-weight: 700; font-family: \'JetBrains Mono\', monospace;">{row.share_pct:.1f}% &bull; {val_disp} {u_energy}</span>'
+                        f'</div>'
+                    )
+                mix_card_body = "".join(mix_rows_html)
+                mix_head = f"Where Our Energy Comes From ({mix_yr})"
+            else:
+                mix_head = "Where Our Energy Comes From"
+                mix_card_body = '<p style="color:#94A3B8;font-size:12px;margin:0;">No source-level primary supply rows in the active year filter.</p>'
+            st.markdown(
+                '<div style="background: linear-gradient(145deg, rgba(16, 185, 129, 0.12) 0%, rgba(14, 28, 22, 0.95) 50%, rgba(9, 18, 14, 0.98) 100%); border: 1px solid rgba(16, 185, 129, 0.3); border-top: 3px solid #10B981; border-radius: 8px; padding: 16px; height: 100%;">'
+                f'<div style="font-size: 11px; font-weight: 800; color: #34D399; letter-spacing: 0.8px; text-transform: uppercase; margin-bottom: 10px;">{mix_head}</div>'
+                f'<div style="display: flex; flex-direction: column; gap: 7px;">{mix_card_body}</div>'
+                '</div>',
+                unsafe_allow_html=True,
+            )
 
     with t3:
         fig_co2 = visual3_co2_bars(hist_co2, u_co2, f_co2)
         record_chart("Annual CO2 Emissions Trajectory", fig_co2, f"Territorial CO2 emissions ({u_co2})")
-        st.plotly_chart(
-            fig_co2,
-            use_container_width=True,
-            config=_CHART_CONFIG
-        )
+        st.plotly_chart(fig_co2, use_container_width=True, config=_CHART_CONFIG)
 
     with t4:
         fig_gen = visual4_generation_trajectory(hist_gen, u_elec, f_elec)
         record_chart("Electricity Generation Trajectory", fig_gen, f"Annual grid power generation ({u_elec})")
-        st.plotly_chart(
-            fig_gen,
-            use_container_width=True,
-            config=_CHART_CONFIG
-        )
+        st.plotly_chart(fig_gen, use_container_width=True, config=_CHART_CONFIG)
 
-    # Record KPIs, filtered unit-converted datasets, and executive insights
-    record_filters({"Scope": "National Historical Overview"})
+    # Record KPIs, filtered unit-converted datasets, and executive insights for Export PDF
+    record_filters({"Scope": f"National Overview ({s_f}–{e_f})"})
     record_kpi(f"Primary Supply ({_year_chip(snap.get('supply_year'))})", _fmt(sup_now * f_energy if sup_now else None), u_energy, _delta_calc(sup_now, sup_then)[0])
     record_kpi(f"Final Consumption ({_year_chip(snap.get('demand_year'))})", _fmt(dem_now * f_energy if dem_now else None), u_energy, _delta_calc(dem_now, dem_then)[0])
     record_kpi(f"Power Generation ({_year_chip(snap.get('gen_year'))})", _fmt(gen_now * f_elec if gen_now else None), u_elec, clean_txt)
@@ -1294,123 +1692,64 @@ def render() -> None:
         ])
         record_table("Policy Threshold Watchlist", alerts_df, unit_note="% / pp vs benchmark")
 
+    # Compute dynamic mix/loss takeaways for report & summary cards
+    gas_oil_pct = None
+    solar_wind_pct = None
+    if mix is not None and not mix.empty:
+        src_l = mix["source_name"].astype(str).str.lower()
+        gas_oil_pct = float(mix.loc[src_l.str.contains("gas|oil|petroleum"), "share_pct"].sum())
+        solar_wind_pct = float(mix.loc[src_l.str.contains("solar|wind|renewable"), "share_pct"].sum())
+
+    gas_oil_txt = f"{gas_oil_pct:.1f}%" if gas_oil_pct is not None else "most"
+    sw_txt = f"{solar_wind_pct:.1f}%" if solar_wind_pct is not None else "a small share"
+    loss_txt = f"{paired_losses['loss_pct']:.1f}%" if paired_losses is not None else "roughly a third"
+
     alert_insights = [
         f"ALERT [{a['zone'].upper()} - {a['severity']}]: {a['title']} ({a['year']}) is {a['summary']}."
         for a in all_alerts if a["zone"] in ("red", "amber")
     ]
     record_insights(alert_insights + [
-        "Gas and oil account for roughly 68% of primary energy supply; shifting toward domestic renewables reduces foreign-exchange drain.",
-        "Solar and wind remain a small share of primary supply; scaling toward the 30% clean target lowers LNG import dependency.",
-        "Transformation and T&D losses absorb ~34% of primary energy before end-use, making grid upgrades a high-leverage priority.",
-        "Least-cost merit-order plant dispatch lowers generation costs and consumer tariff pressure.",
+        f"Gas and oil account for {gas_oil_txt} of primary energy supply; shifting toward domestic renewables reduces foreign-exchange drain.",
+        f"Solar and wind represent {sw_txt} of primary supply; scaling toward the 30% clean target lowers LNG import dependency.",
+        f"Transformation and T&D losses absorb {loss_txt} of primary energy before end-use, making grid upgrades a high-leverage priority.",
+        f"Live 5-year forecasts project forward to {proj_yr} across Q1–Q10; least-cost merit-order dispatch lowers tariff pressure.",
     ])
 
-    # 5. The 10-Question Architecture Hub (Colorful & Strictly Balanced)
+    # 8. Key Takeaways (Live-grounded Strategic Briefings)
     st.markdown("""
     <div class="exec-sect-line">
         <div class="sect-title-left">
             <div class="sect-bar"></div>
             <div>
-                <h2>Explore the 10 Dashboards</h2>
-                <p>Ten analyses grouped into four topics — pick one to open it</p>
-            </div>
-        </div>
-        <div class="sect-badge">10 Dashboards</div>
-    </div>
-    """, unsafe_allow_html=True)
-
-    pillar_labels = [f'{p["short_name"]} ({len(p["keys"])})' for p in PILLARS]
-    pillar_filter = st.radio(
-        "Choose a topic",
-        pillar_labels,
-        horizontal=True,
-        label_visibility="collapsed",
-        key="home_pillar_filter",
-    )
-
-    selected_p_id = next(p["id"] for p in PILLARS if pillar_filter.startswith(p["short_name"]))
-
-    # Collect questions to display
-    pillar_obj = next(p for p in PILLARS if p["id"] == selected_p_id)
-    display_keys = pillar_obj["keys"]
-
-    # One balanced row: every question of the pillar sits side by side
-    hub_cols = st.columns(len(display_keys))
-
-    for col, q_key in zip(hub_cols, display_keys):
-        meta = dict(QUESTION_METADATA.get(q_key, {}))
-        proj = str(projection_year())
-        if meta.get("strategic_question"):
-            meta["strategic_question"] = meta["strategic_question"].replace("2035", proj)
-        dash_entry = next((d for d in DASHBOARDS if d["key"] == q_key), None)
-        if not meta or not dash_entry:
-            continue
-
-        with col:
-            chips_html = "".join([
-                f'<span class="hub-chip" style="background: {meta["chip_bg"]}; color: {meta["chip_text"]}; border: 1px solid {meta["border_color"]};">{m}</span>'
-                for m in meta["methods"]
-            ])
-            card_bg = (
-                f"radial-gradient(circle at 10% 0%, {meta['glow_color']} 0%, transparent 65%), "
-                f"linear-gradient(150deg, rgba(22, 30, 46, 0.96) 0%, rgba(13, 17, 26, 0.98) 100%)"
-            )
-
-            st.markdown(f"""
-            <a href="?nav={q_key}" target="_self" class="hub-card-link" title="Open {meta['short_title']}">
-                <div class="hub-card" style="background: {card_bg}; border: 1px solid {meta['border_color']}; border-left: 4px solid {meta['pillar_color']}; cursor: pointer;">
-                    <div>
-                        <div class="hub-top">
-                            <span class="hub-code" style="background: {meta['glow_color']}; color: {meta['pillar_color']}; border: 1px solid {meta['border_color']};">{meta['code_display']}</span>
-                            <span class="hub-pillar-tag" style="color: {meta['pillar_color']};">{meta['pillar']}</span>
-                        </div>
-                        <div class="hub-title">{meta['short_title']}</div>
-                        <div class="hub-desc">{meta['strategic_question']}</div>
-                    </div>
-                    <div class="hub-chips">
-                        {chips_html}
-                    </div>
-                    <span class="hub-arrow" style="background: {meta['glow_color']}; color: {meta['pillar_color']}; border: 1px solid {meta['border_color']};">&#x2192;</span>
-                </div>
-            </a>
-            """, unsafe_allow_html=True)
-
-
-    # 6. System Lineage & Strategic Policy Briefings
-    st.markdown("""
-    <div class="exec-sect-line">
-        <div class="sect-title-left">
-            <div class="sect-bar"></div>
-            <div>
-                <h2>Key Takeaways</h2>
-                <p>What these numbers mean for decisions</p>
+                <h2>Key Strategic Takeaways</h2>
+                <p>What the national data points to for policy and planning</p>
             </div>
         </div>
         <div class="sect-badge">Summary</div>
     </div>
     """, unsafe_allow_html=True)
 
-    st.markdown("""
+    st.markdown(f"""
     <div class="takeaway-grid">
         <div class="takeaway-card tcard-blue">
             <div class="lead-tag">[Risk]</div>
-            <h4>We Depend on Imported Fuel</h4>
-            <p>Gas and oil make up 68% of our energy. Buying them drains foreign currency and feeds circular debt. Replacing them with local renewables helps both problems.</p>
+            <h4>Heavy Fossil Fuel Reliance</h4>
+            <p>Gas and oil supply {gas_oil_txt} of primary energy. Substituting imported fuels with domestic renewables eases foreign-currency and circular-debt pressure.</p>
         </div>
         <div class="takeaway-card tcard-green">
-            <div class="lead-tag">[Target 2030]</div>
-            <h4>Solar and Wind Are Barely Used</h4>
-            <p>Solar and wind give only 1.7% of our energy. Reaching the 30% target by 2030 would save about $3.2B a year in gas import bills.</p>
+            <div class="lead-tag">[Clean Target]</div>
+            <h4>Untapped Solar &amp; Wind Potential</h4>
+            <p>Solar and wind account for {sw_txt} of primary supply. Expanding clean capacity toward policy benchmarks cuts imported LNG bills and CO₂ intensity.</p>
         </div>
         <div class="takeaway-card tcard-amber">
             <div class="lead-tag">[Grid]</div>
-            <h4>The Grid Is the Bottleneck</h4>
-            <p>We lose 34% of energy before it is used. Moving solar and wind power up from the south needs urgent grid upgrades.</p>
+            <h4>Losses Absorb Supply</h4>
+            <p>About {loss_txt} of primary energy is lost before reaching consumers. Grid modernization and distribution loss reduction offer immediate supply gains.</p>
         </div>
         <div class="takeaway-card tcard-purple">
-            <div class="lead-tag">[Optimization]</div>
-            <h4>Run Plants by Cost, Not by Contract</h4>
-            <p>Dispatching power plants in least-cost order instead of on take-or-pay contracts lowers generation cost and cuts consumer tariffs. See dashboard Q10.</p>
+            <div class="lead-tag">[Horizon {proj_yr}]</div>
+            <h4>Least-Cost Dispatch Wins</h4>
+            <p>Scheduling plants by marginal cost rather than take-or-pay contracts reduces producer bills through {proj_yr}. Explore the solver in Q10.</p>
         </div>
     </div>
     """, unsafe_allow_html=True)

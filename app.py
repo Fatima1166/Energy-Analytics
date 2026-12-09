@@ -97,16 +97,17 @@ dash_subtitle = (
     .replace("2024", str(history_end()))
 )
 
-st.markdown(
-    f'<div class="top-header">'
-    f'<div class="header-icon">{icon(dash_icon)}</div>'
-    f'<div>'
-    f'<h1>{dash_title}</h1>'
-    f'<p>{dash_subtitle}</p>'
-    f'</div>'
-    f'</div>',
-    unsafe_allow_html=True
-)
+if selected.get("key") != "home":
+    st.markdown(
+        f'<div class="top-header">'
+        f'<div class="header-icon">{icon(dash_icon)}</div>'
+        f'<div>'
+        f'<h1>{dash_title}</h1>'
+        f'<p>{dash_subtitle}</p>'
+        f'</div>'
+        f'</div>',
+        unsafe_allow_html=True
+    )
 
 dashboard_module = load_dashboard_module(selected["module"])
 

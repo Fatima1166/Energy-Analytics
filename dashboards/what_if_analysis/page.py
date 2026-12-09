@@ -1,541 +1,332 @@
-"""Professional Executive UI for WisRule Engine."""
+"""WisRule page — runs the SAME engine as the command line (wise_final_v3.py).
+
+Every number on this page comes from wise_final_v3.dashboard_run(), which calls run_analysis(),
+the function the command-line program (python wise_final_v3.py) also uses.  The page only turns
+the drop-down choices into arguments and displays the result, so the dashboard and the command
+line give the same rules for the same choices.  The rules CSV and the Word report offered for
+download are produced by the engine's own export functions.
+
+Fixed in the engine (not shown as options): v3 context handling, per-context item set,
+year-on-year change, 2 levels (Low/High), at most 3 items per itemset, minimum interest 0.01,
+minimum UPII 0.10, minimum utility 0.70, at least 5 years per group, a rule must occur in at
+least 3 years, equivalent items not merged.
+"""
 
 from __future__ import annotations
 
-import io
-from collections import defaultdict
+import sys
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List
 
-import numpy as np
 import pandas as pd
 import streamlit as st
 
-import wise_final_v2 as wv2
+ROOT = Path(__file__).resolve().parents[2]          # project folder (where app.py is)
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import wise_final_v3 as W                            # noqa: E402  (the engine file in the project root)
+
+DB_PATH = ROOT / "energy.db"                         # absolute: does not depend on the start folder
+OPT = W.DASHBOARD_OPTIONS
+PROVINCES = list(W.PROVINCE_ORDER)
+ALL = "all"
 
 
-# 1. SIDEBAR CONFIGURATION (Clean & Professional)
-TIME_LABELS = {
-    "all": "All Years (1999–2025)",
-    "T1": "T1 Cohort (1999–2008)",
-    "T2": "T2 Cohort (2009–2018)",
-    "T3": "T3 Cohort (2019–2025)",
-}
-
-CONTEXT_LABELS = {
-    "eco_gdp_growth_pct": "GDP Growth Rate (Numeric: Algorithm 2)",
-    "re_share_hydro_pct": "Hydro Generation Share (Numeric: Algorithm 2)",
-    "ov_savings_pct": "Energy Savings Rate (Numeric: Algorithm 2)",
-    "ov_sustainability_class": "Sustainability Class (Categorical: Algorithm 1)",
-    "none": "None (Standard Baseline Mining)",
-}
-
-LOCATION_LABELS = {
-    "province": "Province Level Consumption",
-    "sector": "Sector Level Consumption",
-    "both": "National Multi-Level (Province & Sector)",
-}
+# =============================================================================
+# Helpers
+# =============================================================================
+def _pct(v: float) -> str:
+    return f"{v * 100:g}%"
 
 
-def sidebar() -> None:
-    """Clean, executive sidebar controls without toy icons."""
-    st.sidebar.markdown(
-        '<div class="dsh-side-title">Mining Configuration</div>',
-        unsafe_allow_html=True,
-    )
-
-    # 1. Time Selection
-    st.sidebar.selectbox(
-        "Time Dimension",
-        ["all", "T1", "T2", "T3"],
-        index=0,
-        format_func=lambda x: TIME_LABELS.get(x, x),
-        key="wisrule_time",
-    )
-
-    # 2. Context Selection
-    st.sidebar.selectbox(
-        "Context Dimension",
-        ["eco_gdp_growth_pct", "re_share_hydro_pct", "ov_savings_pct", "ov_sustainability_class", "none"],
-        index=0,
-        format_func=lambda x: CONTEXT_LABELS.get(x, x),
-        key="wisrule_context",
-    )
-
-    # 3. Location Selection
-    st.sidebar.selectbox(
-        "Spatial Dimension",
-        ["province", "sector", "both"],
-        index=0,
-        format_func=lambda x: LOCATION_LABELS.get(x, x),
-        key="wisrule_location",
-    )
-
-    st.sidebar.markdown("---")
+def _db_stamp() -> float:
+    """Changes whenever energy.db is edited (e.g. in 'Manage Energy Data'), so cached results refresh."""
+    try:
+        return DB_PATH.stat().st_mtime
+    except OSError:
+        return 0.0
 
 
-# 2. CORE MINING ENGINE (Cached execution of wise_final_v2.py)
-@st.cache_data(show_spinner="Mining multi-dimensional association rules...", ttl=3600)
-def _run_engine(time_choice: str, context_choice: str, location_choice: str) -> Dict[str, Any]:
-    """Executes the exact main() mining loop from wise_final_v2.py."""
-    conn = wv2.connect()
-    data = wv2.load_data(conn)
-    conn.close()
+@st.cache_data(show_spinner=False)
+def _years(stamp: float) -> tuple[int, int]:
+    W.reset_config()
+    W.Config.DB_PATH = str(DB_PATH)
+    conn = W.connect()
+    try:
+        data = W.load_data(conn)
+    finally:
+        conn.close()
+    return tuple(data["years"])
 
-    time_groups = wv2.make_time_groups(*data["years"])
-    chosen_tg = time_choice
-    tgs = list(time_groups) if chosen_tg == "all" else [chosen_tg]
 
-    ctx_name = None if context_choice == "none" else context_choice
-    algo_name = (
-        "Algorithm 1 (Categorical Context: Utility Adjustment)"
-        if ctx_name in wv2.Config.CATEGORICAL_CONTEXTS
-        else "Algorithm 2 (Numeric Context: Support Adjustment)"
-    )
+@st.cache_data(show_spinner=False)
+def _context_info(stamp: float) -> Dict[str, str]:
+    """Plain-language label of each background condition with its normal range (resolved from data)."""
+    W.reset_config()
+    W.Config.DB_PATH = str(DB_PATH)
+    conn = W.connect()
+    try:
+        W.load_data(conn)                            # fills data-based normal ranges
+    finally:
+        conn.close()
+    out = {}
+    for c, cfg in W.Config.NUMERIC_CONTEXTS.items():
+        out[c] = (f"{W.Config.VARIABLE_INFO.get(c, (c, ''))[0].capitalize()} "
+                  f"(normal {cfg['lo']:.3g} to {cfg['hi']:.3g})")
+    for c, cfg in W.Config.CATEGORICAL_CONTEXTS.items():
+        out[c] = f"{W.Config.VARIABLE_INFO.get(c, (c, ''))[0].capitalize()} (special value: {cfg['abnormal']})"
+    return out
 
-    loc_modes = ["province", "sector"] if location_choice == "both" else [location_choice]
 
-    results = {}
-    for lm in loc_modes:
-        trans, item_cols = wv2.build_transactions(data, lm, time_groups, exclude_var=ctx_name)
-        log, rules, evaluated = wv2.run_wisrule(trans, item_cols, tgs, ctx_name)
+@st.cache_data(show_spinner="Finding rules with WisRule…", ttl=3600, max_entries=64)
+def _run(stamp: float, year_group: int, time: str, province: str, design: str, context: str | None,
+         support: float, confidence: float, coverage: float, flagged: tuple, ua: float) -> Dict[str, Any]:
+    out = W.dashboard_run(DB_PATH, year_group=year_group, time=time, province=province, design=design,
+                          context=context, support=support, confidence=confidence, coverage=coverage,
+                          flagged=list(flagged) or None, ua=ua, validate=False, make_report=True)
+    # keep only what the page shows (small and picklable for the cache)
+    key, res = next(iter(out["results"].items()))
+    return dict(final=res["final"], partial=res["partial"], log=res["log"], evaluated=res["evaluated"],
+                algo=res["algo"], summary=out["summary"], selections=out["selections"],
+                time_groups=out["time_groups"], years=out["years"], province=out["province"],
+                design=out["design"], rules_csv=out["rules_csv"], report_docx=out["report_docx"],
+                settings=out["settings"])
 
-        # Direct execution of wise_final_v2 intersect_rules
-        final, partial = wv2.intersect_rules(rules, evaluated)
 
-        # Rules catalog grouping (preserves all mined rules across slices for display)
-        groups = defaultdict(list)
-        for r in rules:
-            groups[r["form"]].append(r)
-        out = []
-        for form, g in groups.items():
-            cells = {(r["time_group"], r["location"]) for r in g}
-            out.append(dict(
-                form=form,
-                type=g[0]["type"],
-                ante=g[0]["ante"],
-                cons=g[0]["cons"],
-                neg_a=g[0]["neg_a"],
-                neg_c=g[0]["neg_c"],
-                represents=max(r["represents"] for r in g),
-                aliases=" | ".join(sorted({a for r in g for a in r["aliases"].split(" | ") if a})),
-                time_groups=sorted({r["time_group"] for r in g}),
-                locations=sorted({r["location"] for r in g}),
-                coverage=len(cells) / max(len(evaluated), 1),
-                n_slices=len(cells),
-                n_total=len(evaluated),
-                support=float(np.mean([r["support"] for r in g])),
-                confidence=float(np.mean([r["confidence"] for r in g])),
-                interest=float(np.mean([r["interest"] for r in g])),
-                upii=float(np.mean([r["upii"] for r in g])),
-                utility=float(np.mean([r["utility"] for r in g])),
-                context_cases=sorted({r["context_case"] for r in g}),
-            ))
-        out.sort(key=lambda x: (-x["coverage"], -x["upii"], -x["support"]))
-
-        results[lm] = dict(
-            log=log,
-            evaluated=evaluated,
-            final=final,
-            partial=partial,
-            all_rules=out,
-            raw_rules=rules,
-            n_trans=len(trans),
-            n_items=len(item_cols),
-            n_locs=trans.location.nunique(),
-        )
-
-    sel = {
-        "Time Group": chosen_tg.upper(),
-        "Context Variable": ctx_name or "none",
-        "Algorithm Strategy": algo_name,
-        "Spatial Dimensions": ", ".join([l.capitalize() for l in loc_modes]),
-        "Min Support (ms)": f"{wv2.Config.MIN_SUPPORT:.2f}",
-        "Min Confidence (mc)": f"{wv2.Config.MIN_CONFIDENCE:.2f}",
-        "Min Interest (mi)": f"{wv2.Config.MIN_INTEREST:.2f}",
-        "Min UPII (mu)": f"{wv2.Config.MIN_UPII:.2f}",
-        "Min Item Utility": f"{wv2.Config.MIN_UTILITY:.2f}",
-        "Max Itemset Size": str(wv2.Config.MAX_ITEMSET_SIZE),
-        "Year Group Width": f"{wv2.Config.YEAR_GROUP_SIZE} years",
-        "Required Slice Coverage": f"{wv2.Config.MIN_COVERAGE:.0%}",
-        "Detrending Method": wv2.Config.DETREND.upper(),
-        "Quantile Levels": f"{wv2.Config.N_LEVELS} levels",
-        "Equivalent Collapse": "Active" if wv2.Config.COLLAPSE_EQUIVALENT_ITEMS else "Inactive",
-    }
-
-    # Direct execution of wise_final_v2 scenario builder
-    scenario = wv2.make_scenario(chosen_tg, ctx_name or "none", algo_name.split(" (")[0])
-
-    # Master 35-column dataset for CSV export
+def _rules_table(rules: List[Dict[str, Any]]) -> pd.DataFrame:
     rows = []
-    sc = [scenario[k] for k in wv2.RULE_COLUMNS[21:]]
-    for dim, res in results.items():
-        for r in res["all_rules"]:
-            kind = "final" if r["coverage"] >= wv2.Config.MIN_COVERAGE - wv2.EPS else (
-                "partial" if r["coverage"] >= wv2.Config.PARTIAL_COVERAGE - wv2.EPS else "candidate"
-            )
-            rows.append([
-                dim, kind, r["type"], r["form"],
-                " | ".join(r["ante"]), " | ".join(r["cons"]),
-                r["neg_a"], r["neg_c"],
-                round(r["coverage"], 4), r["n_slices"], r["n_total"],
-                round(r["support"], 4), round(r["confidence"], 4),
-                round(r["interest"], 4), round(r["upii"], 4),
-                round(r["utility"], 4), r["represents"], r["aliases"],
-                " | ".join(r["time_groups"]), " | ".join(r["locations"]),
-                " | ".join(r["context_cases"]),
-            ] + sc)
-
-    csv_df = pd.DataFrame(rows, columns=wv2.RULE_COLUMNS)
-
-    return {
-        "results": results,
-        "sel": sel,
-        "scenario": scenario,
-        "csv_df": csv_df,
-        "years": data["years"],
-        "time_groups": time_groups,
-        "loc_modes": loc_modes,
-        "algo_name": algo_name,
-    }
-
-
-def _format_table(rules: List[Dict[str, Any]]) -> pd.DataFrame:
-    """Format rule objects into a clean, professional dataframe."""
-    if not rules:
-        return pd.DataFrame()
-    records = []
     for r in rules:
-        records.append({
-            "Rule Expression": r["form"],
-            "Polarity": "Positive" if r["type"] == "positive" else "Negative",
-            "Equivalents": int(r["represents"]),
-            "Coverage": f"{r['n_slices']}/{r['n_total']} ({r['coverage']:.0%})",
+        cases = [c for c in r["context_cases"] if c not in ("context normal", "no context")]
+        rows.append({
+            "Rule": r["form"],
+            "In plain words": W.describe_rule(r),
+            "Type": "Positive" if r["type"] == "positive" else "Negative",
+            "Holds in": f"{r['n_slices']}/{r['n_total']} groups ({r['coverage']:.0%})",
             "Support": round(r["support"], 3),
             "Confidence": round(r["confidence"], 3),
             "Interest": round(r["interest"], 3),
             "UPII": round(r["upii"], 3),
             "Utility": round(r["utility"], 3),
-            "Context Shift": "; ".join(r["context_cases"]) if r["context_cases"] else "Normal",
-            "Aliases": r.get("aliases", ""),
+            "Background condition effect": "; ".join(cases) if cases else "normal / none",
         })
-    return pd.DataFrame(records)
+    return pd.DataFrame(rows)
 
 
-# 3. EXECUTIVE DASHBOARD RENDERER
+RULE_COLS = {
+    "Rule": st.column_config.TextColumn("Rule (if ⇒ then)", width="large"),
+    "In plain words": st.column_config.TextColumn("In plain words", width="large"),
+    "Type": st.column_config.TextColumn("Type", width="small"),
+    "Holds in": st.column_config.TextColumn("Holds in", width="small"),
+    "Support": st.column_config.NumberColumn("Support", format="%.3f",
+                                             help="share of years in a group in which the whole rule occurs"),
+    "Confidence": st.column_config.NumberColumn("Confidence", format="%.3f",
+                                                help="when the 'if' part happens, how often the 'then' part follows"),
+    "Interest": st.column_config.NumberColumn("Interest", format="%.3f"),
+    "UPII": st.column_config.NumberColumn("UPII", format="%.3f"),
+    "Utility": st.column_config.NumberColumn("Utility", format="%.3f"),
+    "Background condition effect": st.column_config.TextColumn("Background condition effect", width="medium"),
+}
+
+
+# =============================================================================
+# 1. SIDEBAR — drop-down menus (same questions as the command line)
+# =============================================================================
+def sidebar() -> None:
+    st.sidebar.markdown('<div class="dsh-side-title">WisRule settings</div>', unsafe_allow_html=True)
+    stamp = _db_stamp()
+
+    st.sidebar.selectbox("How many years should one time period cover?", OPT["year_group"],
+                         index=OPT["year_group"].index(10), format_func=lambda v: f"{v} years",
+                         key="wr_year_group")
+    y0, y1 = _years(stamp)
+    W.Config.YEAR_GROUP_SIZE = st.session_state["wr_year_group"]
+    groups = W.make_time_groups(y0, y1)
+    tg_opts = list(groups) + [ALL]
+    if st.session_state.get("wr_time") not in tg_opts:
+        st.session_state["wr_time"] = ALL
+    st.sidebar.selectbox("Which time period do you want to analyse?", tg_opts, key="wr_time",
+                         format_func=lambda k: f"All years ({y0}–{y1})" if k == ALL
+                         else f"{k} ({groups[k][0]}–{groups[k][1]})")
+
+    st.sidebar.selectbox("Which province do you want to analyse?", PROVINCES + [ALL],
+                         index=len(PROVINCES), key="wr_province",
+                         format_func=lambda p: "All provinces (recommended)" if p == ALL else p)
+    one_prov = st.session_state["wr_province"] != ALL
+
+    if one_prov:
+        st.sidebar.caption(f"Grouping: by time period within {st.session_state['wr_province']}")
+        design = "A"
+    else:
+        st.sidebar.selectbox("Do you want to evaluate across time, location, or both?", list(W.DESIGNS),
+                             index=0, key="wr_design",
+                             format_func=lambda k: f"{k}: {W.DESIGNS[k]['label']}")
+        design = st.session_state["wr_design"]
+
+    info = _context_info(stamp)
+    if design == "E":
+        st.sidebar.caption("Background condition: the special-case provinces chosen below")
+        st.sidebar.multiselect("Which provinces should be treated as special cases?", PROVINCES,
+                               default=[p for p in W.DEFAULT_FLAGGED["province"] if p in PROVINCES],
+                               key="wr_flagged")
+        st.sidebar.selectbox("How much extra importance should their rules get?", OPT["ua"],
+                             index=OPT["ua"].index(W.DEFAULT_UA), key="wr_ua",
+                             format_func=lambda v: {0.05: "A little (+0.05)", 0.10: "Some (+0.10)",
+                                                    0.20: "A lot (+0.20)"}.get(v, f"+{v}"))
+    else:
+        ctx_opts = list(W.Config.NUMERIC_CONTEXTS)
+        if design != "D":
+            ctx_opts = ["none"] + ctx_opts + list(W.Config.CATEGORICAL_CONTEXTS)
+        if st.session_state.get("wr_context") not in ctx_opts:
+            st.session_state["wr_context"] = ctx_opts[0]
+        st.sidebar.selectbox("Which value do you want to use as the economic/environmental context?",
+                             ctx_opts, key="wr_context",
+                             format_func=lambda c: "No background condition" if c == "none" else info.get(c, c))
+
+    st.sidebar.selectbox("How common must a rule be to matter?", OPT["support"],
+                         index=OPT["support"].index(0.20), key="wr_support",
+                         format_func=lambda v: f"{_pct(v)} of the years in a group")
+    st.sidebar.selectbox("How reliable must the rule be?", OPT["confidence"],
+                         index=OPT["confidence"].index(0.75), key="wr_confidence",
+                         format_func=lambda v: {0.50: "50% — at least half the time",
+                                                0.75: "75% — three times out of four",
+                                                0.90: "90% — almost always"}.get(v, _pct(v)))
+    if design != "F":
+        where = (f"every time period of {st.session_state['wr_province']}" if one_prov else
+                 {"A": "every time period in every province", "B": "every time period",
+                  "E": "every time period", "C": "every province", "D": "every province"}[design])
+        st.sidebar.selectbox(f"Must the rule be true in {where}, or is it enough in most of them?",
+                             OPT["coverage"], index=OPT["coverage"].index(0.60), key="wr_coverage",
+                             format_func=lambda v: {1.0: "Every one (100%)", 0.80: "Most of them (80%)",
+                                                    0.60: "60% is okay"}.get(v, _pct(v)))
+    st.sidebar.markdown("---")
+
+
+# =============================================================================
+# 2. PAGE
+# =============================================================================
+CSS = """
+<style>
+.wisrule-metric-grid{display:grid!important;grid-template-columns:repeat(4,1fr)!important;gap:16px!important;
+  margin-bottom:20px!important;align-items:stretch!important}
+@media (max-width:900px){.wisrule-metric-grid{grid-template-columns:repeat(2,1fr)!important}}
+.wisrule-metric-box{background:rgba(20,24,34,.7);border:1px solid rgba(255,255,255,.08);border-radius:8px;
+  padding:16px 18px;position:relative;overflow:hidden;min-height:110px;display:flex;flex-direction:column;
+  justify-content:space-between}
+.wisrule-metric-box::before{content:"";position:absolute;top:0;left:0;right:0;height:2.5px;
+  background:linear-gradient(90deg,#00A6FB,#10B981)}
+.wisrule-metric-title{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.8px;color:#8B95A7}
+.wisrule-metric-value{font-size:26px;font-weight:700;color:#F8FAFC;line-height:1.1;margin:8px 0}
+.wisrule-metric-sub{font-size:11.5px;color:#94A3B8;line-height:1.25}
+.wisrule-banner{background:rgba(15,23,42,.65);border:1px solid rgba(56,189,248,.22);border-left:3px solid #00A6FB;
+  border-radius:6px;padding:10px 16px;font-size:13px;color:#CBD5E1;margin-bottom:18px;display:flex;
+  justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+.wisrule-banner b{color:#00A6FB}
+.wisrule-chip{font-size:12px;color:#7DD3FC;background:rgba(0,166,251,.12);padding:3px 10px;border-radius:4px;
+  border:1px solid rgba(0,166,251,.3)}
+</style>
+"""
+
+
+def _card(title: str, value: str, sub: str) -> str:
+    return (f'<div class="wisrule-metric-box"><div class="wisrule-metric-title">{title}</div>'
+            f'<div class="wisrule-metric-value">{value}</div><div class="wisrule-metric-sub">{sub}</div></div>')
+
+
 def render() -> None:
-    """Renders the clean, executive WisRule analytics interface."""
-    # Custom CSS for crisp, modern typography and clean dark cards
+    st.markdown(CSS, unsafe_allow_html=True)
+    ss = st.session_state
+    province = ss.get("wr_province", ALL)
+    design = "A" if province != ALL else ss.get("wr_design", "A")
+    context = None
+    if design != "E":
+        context = ss.get("wr_context", "none")
+        context = None if context == "none" else context
+    coverage = ss.get("wr_coverage", 0.60) if design != "F" else 0.60
+    flagged = tuple(sorted(ss.get("wr_flagged", W.DEFAULT_FLAGGED["province"]))) if design == "E" else ()
+    ua = ss.get("wr_ua", W.DEFAULT_UA) if design == "E" else W.DEFAULT_UA
+    if design == "E" and not flagged:
+        st.warning("Choose at least one special-case province in the sidebar.")
+        return
+
+    try:
+        out = _run(_db_stamp(), ss.get("wr_year_group", 10), ss.get("wr_time", ALL), province, design, context,
+                   ss.get("wr_support", 0.20), ss.get("wr_confidence", 0.75), coverage, flagged, ua)
+    except (ValueError, FileNotFoundError) as e:
+        st.error(str(e))
+        return
+
+    final, partial, log = out["final"], out["partial"], out["log"]
+    y0, y1 = out["years"]
+    tg = ss.get("wr_time", ALL)
+    years_txt = f"All years ({y0}–{y1})" if tg == ALL else f"{tg} ({out['time_groups'][tg][0]}–{out['time_groups'][tg][1]})"
+    where = out["province"] if province != ALL else "All provinces"
+    grouping = (f"by time period within {where}" if province != ALL
+                else f"{design}: {W.DESIGNS[design]['label']}")
+    ctx_txt = (W.location_context_name("province") if design == "E" else (context or "none"))
     st.markdown(
-        """
-        <style>
-        .wisrule-metric-grid {
-            display: grid !important;
-            grid-template-columns: repeat(4, 1fr) !important;
-            gap: 16px !important;
-            margin-bottom: 20px !important;
-            align-items: stretch !important;
-        }
-        @media (max-width: 900px) {
-            .wisrule-metric-grid {
-                grid-template-columns: repeat(2, 1fr) !important;
-            }
-        }
-        .wisrule-metric-box {
-            background: rgba(20, 24, 34, 0.7);
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            border-radius: 8px;
-            padding: 16px 18px;
-            position: relative;
-            overflow: hidden;
-            box-sizing: border-box !important;
-            display: flex !important;
-            flex-direction: column !important;
-            justify-content: space-between !important;
-            height: 100% !important;
-            min-height: 114px !important;
-        }
-        .wisrule-metric-box::before {
-            content: "";
-            position: absolute;
-            top: 0; left: 0; right: 0;
-            height: 2.5px;
-            background: linear-gradient(90deg, #00A6FB, #10B981);
-        }
-        .wisrule-metric-title {
-            font-size: 11px;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.8px;
-            color: #8B95A7;
-            margin: 0;
-            line-height: 1.2;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        .wisrule-metric-value {
-            font-size: 26px;
-            font-weight: 700;
-            color: #F8FAFC;
-            letter-spacing: -0.5px;
-            line-height: 1.1;
-            margin: 8px 0;
-        }
-        .wisrule-metric-sub {
-            font-size: 11.5px;
-            color: #64748B;
-            margin: 0;
-            line-height: 1.25;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        .wisrule-banner {
-            background: rgba(15, 23, 42, 0.65);
-            border: 1px solid rgba(56, 189, 248, 0.22);
-            border-left: 3px solid #00A6FB;
-            border-radius: 6px;
-            padding: 10px 16px;
-            font-size: 13px;
-            color: #CBD5E1;
-            margin-bottom: 18px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 10px;
-        }
-        .wisrule-subhead {
-            font-size: 15px;
-            font-weight: 700;
-            color: #F1F5F9;
-            letter-spacing: -0.2px;
-            margin: 16px 0 10px 0;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
+        f'<div class="wisrule-banner"><div><b>Years:</b> {years_txt} &nbsp;|&nbsp; <b>Province:</b> {where}'
+        f' &nbsp;|&nbsp; <b>Grouping:</b> {grouping} &nbsp;|&nbsp; <b>Context:</b> {ctx_txt}</div>'
+        f'<div class="wisrule-chip">{out["algo"]}</div></div>', unsafe_allow_html=True)
 
-    time_choice = st.session_state.get("wisrule_time", "all")
-    context_choice = st.session_state.get("wisrule_context", "eco_gdp_growth_pct")
-    location_choice = st.session_state.get("wisrule_location", "province")
-
-    output = _run_engine(time_choice, context_choice, location_choice)
-    results = output["results"]
-    sel = output["sel"]
-    csv_df = output["csv_df"]
-    loc_modes = output["loc_modes"]
-    time_groups = output["time_groups"]
-    years = output["years"]
-    algo_name = output["algo_name"]
-
-    # Headline status banner
-    time_str = ", ".join(f"{k} ({s}–{e})" for k, (s, e) in time_groups.items())
+    n_groups = len(out["evaluated"])
+    skipped = sum(1 for s in log if str(s[3]).startswith("skipped"))
+    pos = sum(r["type"] == "positive" for r in final)
     st.markdown(
-        f"""
-        <div class="wisrule-banner">
-            <div>
-                <span style="color:#00A6FB; font-weight:700;">Active Cohort:</span> {TIME_LABELS.get(time_choice, time_choice)}
-                &nbsp;|&nbsp; <span style="color:#00A6FB; font-weight:700;">Spatial:</span> {LOCATION_LABELS.get(location_choice, location_choice)}
-                &nbsp;|&nbsp; <span style="color:#00A6FB; font-weight:700;">Database Span:</span> {years[0]}–{years[1]}
-            </div>
-            <div style="font-size: 12px; color: #7DD3FC; background: rgba(0, 166, 251, 0.12); padding: 3px 10px; border-radius: 4px; border: 1px solid rgba(0, 166, 251, 0.3);">
-                {algo_name}
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+        '<div class="wisrule-metric-grid">'
+        + _card("Groups evaluated", f"{n_groups}", f"{skipped} skipped (fewer than {W.Config.MIN_ROWS_PER_SLICE} years)")
+        + _card("Rules kept", f"{len(final)}", f"hold in ≥ {_pct(coverage)} of the groups")
+        + _card("Positive / negative", f"{pos} / {len(final) - pos}", "‘then’ happens / ‘then’ does not happen")
+        + _card("Near-miss rules", f"{len(partial)}",
+                f"hold in {_pct(W.Config.PARTIAL_COVERAGE)}–{_pct(coverage)} of the groups"
+                if coverage > W.Config.PARTIAL_COVERAGE else "none at this coverage")
+        + '</div>', unsafe_allow_html=True)
 
-    # Aggregate metric counts
-    total_eval = sum(len(r["evaluated"]) for r in results.values())
-    total_skipped = sum(sum(1 for s in r["log"] if str(s[3]).startswith("skipped")) for r in results.values())
-    total_raw = sum(len(r["raw_rules"]) for r in results.values())
-    total_mined = sum(len(r["all_rules"]) for r in results.values())
-    total_strict = sum(len(r["final"]) for r in results.values())
-    total_partial = sum(len(r["partial"]) for r in results.values())
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    c1, c2, _ = st.columns([1, 1, 2])
+    c1.download_button("Download rules (CSV)", out["rules_csv"], file_name=f"WisRule_{where}_{tg}_{stamp}_rules.csv",
+                       mime="text/csv", key="wr_dl_csv", use_container_width=True)
+    if out["report_docx"]:
+        c2.download_button("Download Word report", out["report_docx"], file_name=f"WisRule_Report_{where}_{tg}_{stamp}.docx",
+                           mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                           key="wr_dl_docx", use_container_width=True)
+    else:
+        c2.caption("Word report: install python-docx")
 
-    # Executive KPI Metric Cards (Single unified CSS Grid for 100% equal bottom
-    st.markdown(
-        f"""
-        <div class="wisrule-metric-grid">
-            <div class="wisrule-metric-box">
-                <div class="wisrule-metric-title">Slices Evaluated</div>
-                <div class="wisrule-metric-value">{total_eval}</div>
-                <div class="wisrule-metric-sub">{total_skipped} cohort slices skipped</div>
-            </div>
-            <div class="wisrule-metric-box">
-                <div class="wisrule-metric-title">Slice Candidate Rules</div>
-                <div class="wisrule-metric-value">{total_raw:,}</div>
-                <div class="wisrule-metric-sub">Pre-intersection pool</div>
-            </div>
-            <div class="wisrule-metric-box">
-                <div class="wisrule-metric-title">Distinct Wise Rules</div>
-                <div class="wisrule-metric-value">{total_mined:,}</div>
-                <div class="wisrule-metric-sub">Multi-slice aggregated pool</div>
-            </div>
-            <div class="wisrule-metric-box">
-                <div class="wisrule-metric-title">Strict Invariant (100%)</div>
-                <div class="wisrule-metric-value">{total_strict}</div>
-                <div class="wisrule-metric-sub">{total_partial} partial rules (≥60%)</div>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    # Prepare CSV dataset buffer
-    csv_buf = io.StringIO()
-    csv_df.to_csv(csv_buf, index=False, encoding="utf-8-sig")
-    csv_data = csv_buf.getvalue()
-
-    # Section heading
-    st.markdown(
-        '<div class="wisrule-subhead">Association Rules Catalog</div>',
-        unsafe_allow_html=True,
-    )
-
-    # Clean, professional navigation tabs (Methodology Reference removed)
-    tab_catalog, tab_strict, tab_partial, tab_log, tab_params = st.tabs([
-        f"Rules Catalog ({total_mined:,})",
-        f"Strict Invariant ({total_strict})",
-        f"Partial Coverage ({total_partial})",
-        "Slice Execution Log",
-        "System Parameters",
-    ])
-
-    # TAB 1: RULES CATALOG (Complete ranked rules table)
-    with tab_catalog:
-        for dim in loc_modes:
-            res = results[dim]
-            all_df = _format_table(res["all_rules"])
-            if len(loc_modes) > 1:
-                st.markdown(f"**Dimension: {dim.capitalize()}**")
-
-            if not all_df.empty:
-                st.dataframe(
-                    all_df.drop(columns=["Aliases"], errors="ignore"),
-                    use_container_width=True,
-                    height=460,
-                    column_config={
-                        "Rule Expression": st.column_config.TextColumn("Rule Expression (Antecedent ⇒ Consequent)", width="large"),
-                        "Polarity": st.column_config.TextColumn("Polarity", width="small"),
-                        "Equivalents": st.column_config.NumberColumn("Equivalents", format="%d", help="Number of equivalent rules represented"),
-                        "Coverage": st.column_config.TextColumn("Slice Coverage", width="small"),
-                        "Support": st.column_config.NumberColumn("Support (ms)", format="%.3f"),
-                        "Confidence": st.column_config.NumberColumn("Confidence (mc)", format="%.3f"),
-                        "Interest": st.column_config.NumberColumn("Interest (mi)", format="%.3f"),
-                        "UPII": st.column_config.NumberColumn("UPII (mu)", format="%.3f"),
-                        "Utility": st.column_config.NumberColumn("Utility", format="%.3f"),
-                        "Context Shift": st.column_config.TextColumn("Context Adjustment", width="medium"),
-                    },
-                )
-            else:
-                st.info("No association rules found under the active threshold configuration.")
-
-        # CSV Download Button located at the bottom of the table
-        st.write("")
-        st.download_button(
-            label=f"Export Dataset ({len(csv_df):,} Rules CSV)",
-            data=csv_data,
-            file_name=f"WisRule_{location_choice}_{time_choice}_{datetime.now():%Y%m%d_%H%M%S}.csv",
-            mime="text/csv",
-            key="dl_btn_catalog",
-        )
-
-    # TAB 2: STRICT INTERSECTION (100% of slices)
-    with tab_strict:
-        for dim in loc_modes:
-            res = results[dim]
-            fin_df = _format_table(res["final"])
-            if len(loc_modes) > 1:
-                st.markdown(f"**Dimension: {dim.capitalize()}**")
-
-            if not fin_df.empty:
-                st.dataframe(
-                    fin_df.drop(columns=["Aliases"], errors="ignore"),
-                    use_container_width=True,
-                    height=380,
-                    column_config={
-                        "Rule Expression": st.column_config.TextColumn("Rule Expression", width="large"),
-                        "Polarity": st.column_config.TextColumn("Polarity", width="small"),
-                        "Equivalents": st.column_config.NumberColumn("Equivalents", format="%d"),
-                        "Coverage": st.column_config.TextColumn("Coverage", width="small"),
-                        "Support": st.column_config.NumberColumn("Support", format="%.3f"),
-                        "Confidence": st.column_config.NumberColumn("Confidence", format="%.3f"),
-                        "Interest": st.column_config.NumberColumn("Interest", format="%.3f"),
-                        "UPII": st.column_config.NumberColumn("UPII", format="%.3f"),
-                        "Utility": st.column_config.NumberColumn("Utility", format="%.3f"),
-                    },
-                )
-                st.write("")
-                st.download_button(
-                    label=f"Export Strict Rules ({len(fin_df):,} Rules CSV)",
-                    data=csv_data,
-                    file_name=f"WisRule_Strict_{location_choice}_{time_choice}_{datetime.now():%Y%m%d_%H%M%S}.csv",
-                    mime="text/csv",
-                    key="dl_btn_strict",
-                )
-            else:
-                st.info(
-                    "No rule satisfied the invariant simultaneously in 100% of all evaluated slices. "
-                    "Review the Rules Catalog tab for strong rules valid across majority slices."
-                )
-
-    # TAB 3: PARTIAL COVERAGE (≥60% of slices)
-    with tab_partial:
-        for dim in loc_modes:
-            res = results[dim]
-            par_df = _format_table(res["partial"])
-            if len(loc_modes) > 1:
-                st.markdown(f"**Dimension: {dim.capitalize()}**")
-
-            if not par_df.empty:
-                st.dataframe(
-                    par_df.drop(columns=["Aliases"], errors="ignore"),
-                    use_container_width=True,
-                    height=380,
-                    column_config={
-                        "Rule Expression": st.column_config.TextColumn("Rule Expression", width="large"),
-                        "Polarity": st.column_config.TextColumn("Polarity", width="small"),
-                        "Equivalents": st.column_config.NumberColumn("Equivalents", format="%d"),
-                        "Coverage": st.column_config.TextColumn("Coverage", width="small"),
-                        "Support": st.column_config.NumberColumn("Support", format="%.3f"),
-                        "Confidence": st.column_config.NumberColumn("Confidence", format="%.3f"),
-                        "Interest": st.column_config.NumberColumn("Interest", format="%.3f"),
-                        "UPII": st.column_config.NumberColumn("UPII", format="%.3f"),
-                        "Utility": st.column_config.NumberColumn("Utility", format="%.3f"),
-                    },
-                )
-                st.write("")
-                st.download_button(
-                    label=f"Export Partial Rules ({len(par_df):,} Rules CSV)",
-                    data=csv_data,
-                    file_name=f"WisRule_Partial_{location_choice}_{time_choice}_{datetime.now():%Y%m%d_%H%M%S}.csv",
-                    mime="text/csv",
-                    key="dl_btn_partial",
-                )
-            else:
-                st.info(f"No rules in the partial coverage interval ({wv2.Config.PARTIAL_COVERAGE:.0%} to 100%).")
-
-    # TAB 4: SLICE EXECUTION LOG
-    with tab_log:
-        for dim in loc_modes:
-            res = results[dim]
-            log_entries = []
-            for s in res["log"]:
-                log_entries.append({
-                    "Spatial Level": dim.capitalize(),
-                    "Time Group": s[0],
-                    "Location Unit": s[1],
-                    "Transaction Count": s[2],
-                    "Execution Outcome": s[3],
-                })
-            st.dataframe(pd.DataFrame(log_entries), use_container_width=True, height=360)
-
-    # TAB 5: SYSTEM PARAMETERS
-    with tab_params:
-        p_df = pd.DataFrame(list(sel.items()), columns=["Configuration Attribute", "Active Value"])
-        st.dataframe(p_df, use_container_width=True, height=440, hide_index=True)
+    t_rules, t_near, t_log, t_set, t_names = st.tabs([
+        f"Rules kept ({len(final)})", f"Near-miss rules ({len(partial)})", "Groups", "Settings", "Variable names"])
+    with t_rules:
+        df = _rules_table(final)
+        if df.empty:
+            st.info("No rule holds in enough groups with these settings. Try a lower 'How common' or "
+                    "'How reliable' value, or accept fewer groups.")
+        else:
+            for typ in ("Positive", "Negative"):
+                part = df[df.Type == typ]
+                if len(part):
+                    st.markdown(f"**{typ} rules ({len(part)})**")
+                    st.dataframe(part.drop(columns=["Type"]), use_container_width=True, hide_index=True,
+                                 height=min(38 + 35 * len(part), 460), column_config=RULE_COLS)
+    with t_near:
+        df = _rules_table(partial)
+        if df.empty:
+            st.info("No near-miss rules.")
+        else:
+            st.dataframe(df, use_container_width=True, hide_index=True, height=440, column_config=RULE_COLS)
+    with t_log:
+        st.dataframe(pd.DataFrame([dict(**{"Time period": s[0], "Location": s[1], "Years": s[2], "Result": s[3]})
+                                   for s in log]), use_container_width=True, hide_index=True, height=360)
+    with t_set:
+        sel = {k: v for k, v in out["selections"].items() if not k.startswith("_")}
+        st.dataframe(pd.DataFrame([(k, str(v)) for k, v in sel.items()], columns=["Setting", "Value"]),
+                     use_container_width=True, hide_index=True, height=520)
+        st.caption("Engine settings line (same as the command line): " + out["settings"])
+    with t_names:
+        used = sorted({W.item_variable(i) for r in final + partial for i in r["ante"] + r["cons"]})
+        rows = [(v, *W.Config.VARIABLE_INFO.get(v, ("", ""))) for v in (used or W.Config.VARIABLE_INFO)]
+        st.dataframe(pd.DataFrame(rows, columns=["Variable", "Meaning", "Unit"]), use_container_width=True,
+                     hide_index=True, height=440)
+        st.caption("A rule such as 'A ⇒ B' means: in the years when A happens, B usually happens too. "
+                   "'¬' means 'not'. ':change=High' = grew faster than usual; ':change=Low' = grew slower "
+                   "than usual (or fell).")
