@@ -246,13 +246,22 @@ PILLARS = [
 _HOME_CSS = """
 <style>
 /* ---------------- Equal Column Stretch ---------------- */
+[data-testid="stHorizontalBlock"] {
+    align-items: stretch !important;
+}
 [data-testid="column"],
 [data-testid="stColumn"],
 .stColumn {
     display: flex !important;
     flex-direction: column !important;
-    flex: 1 1 0 !important;
-    height: 100% !important;
+    align-self: stretch !important;
+}
+[data-testid="stColumn"] [data-testid="stMarkdown"],
+[data-testid="stColumn"] [data-testid="stMarkdownContainer"] {
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 1 auto !important;
+    width: 100% !important;
 }
 
 /* ---------------- Landing Hero Banner ---------------- */
@@ -943,146 +952,6 @@ a.hero-cta-secondary:hover {
     border-top: 3px solid #A78BFA;
 }
 .tcard-purple .lead-tag { color: #C4B5FD; }
-
-/* ---------------- Admin Policy Alert Strip & Watchlist ---------------- */
-.alert-strip-shell {
-    margin: 14px 0 4px;
-    background: linear-gradient(145deg, rgba(20, 26, 38, 0.96), rgba(11, 15, 23, 0.98));
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 10px;
-    padding: 11px 14px 13px;
-}
-.alert-strip-shell.has-red {
-    border-color: rgba(239, 68, 68, 0.35);
-    box-shadow: 0 4px 20px rgba(239, 68, 68, 0.08);
-}
-.alert-strip-shell.has-amber { border-color: rgba(245, 158, 11, 0.35); }
-.alert-strip-shell.all-clear { border-color: rgba(16, 185, 129, 0.35); }
-.alert-strip-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 10px;
-}
-.alert-head-left {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-}
-.alert-pulse {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    flex-shrink: 0;
-}
-.alert-strip-title {
-    color: #F8FAFC;
-    font-size: 12px;
-    font-weight: 800;
-    letter-spacing: 0.6px;
-    text-transform: uppercase;
-}
-.alert-counts {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-}
-.alert-pill {
-    font-size: 10.5px;
-    font-weight: 700;
-    padding: 2px 8px;
-    border-radius: 999px;
-    white-space: nowrap;
-}
-.alert-pill-red   { background: rgba(239, 68, 68, 0.16);  color: #FCA5A5; border: 1px solid rgba(239, 68, 68, 0.35); }
-.alert-pill-amber { background: rgba(245, 158, 11, 0.16); color: #FCD34D; border: 1px solid rgba(245, 158, 11, 0.35); }
-.alert-pill-green { background: rgba(16, 185, 129, 0.16); color: #6EE7B7; border: 1px solid rgba(16, 185, 129, 0.35); }
-.alert-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 10px;
-}
-a.alert-card-link {
-    text-decoration: none !important;
-    color: inherit !important;
-    display: block;
-}
-.alert-card {
-    background: rgba(15, 23, 42, 0.72);
-    border: 1px solid rgba(255, 255, 255, 0.07);
-    border-radius: 8px;
-    padding: 10px 12px;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    transition: transform 0.18s ease, border-color 0.18s ease;
-}
-.alert-card:hover {
-    transform: translateY(-2px);
-    border-color: rgba(255, 255, 255, 0.22);
-}
-.alert-card-top {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 6px;
-    margin-bottom: 5px;
-}
-.alert-card-name {
-    color: #E2E8F0;
-    font-size: 11.5px;
-    font-weight: 700;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.alert-card-yr {
-    color: #94A3B8;
-    font-size: 10px;
-    font-family: 'JetBrains Mono', monospace;
-    flex-shrink: 0;
-}
-.alert-card-nums {
-    display: flex;
-    align-items: baseline;
-    gap: 7px;
-    margin-bottom: 5px;
-}
-.alert-card-val {
-    font-size: 18px;
-    font-weight: 800;
-    font-family: 'JetBrains Mono', monospace;
-    line-height: 1.1;
-}
-.alert-card-target {
-    color: #94A3B8;
-    font-size: 10.5px;
-    font-weight: 600;
-}
-.alert-card-foot {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 6px;
-    margin-top: 2px;
-}
-.alert-sev-tag {
-    font-size: 9.5px;
-    font-weight: 700;
-    padding: 1.5px 7px;
-    border-radius: 4px;
-    white-space: nowrap;
-}
-.alert-inspect {
-    font-size: 10px;
-    color: #7DD3FC;
-    font-weight: 600;
-    white-space: nowrap;
-}
 </style>
 """
 
@@ -1419,61 +1288,7 @@ def render() -> None:
         </div>
         """, unsafe_allow_html=True)
 
-    # 5. Policy Alert Strip & Threshold Watchlist
-    watchlist = evaluate_policy_alerts(
-        overview_df=ov,
-        primary_df=ps,
-        re_df=re,
-        gas_df=gas,
-        gen_df=ge,
-    )
-    all_alerts = watchlist.get("alerts", [])
-    red_n = watchlist.get("red_count", 0)
-    amber_n = watchlist.get("amber_count", 0)
-    green_n = watchlist.get("green_count", 0)
-
-    if all_alerts:
-        shell_cls = "has-red" if red_n else ("has-amber" if amber_n else "all-clear")
-        pulse_col = "#EF4444" if red_n else ("#F59E0B" if amber_n else "#10B981")
-        shown_alerts = (watchlist.get("breached") or all_alerts)[:4]
-        cards_html = []
-        for al in shown_alerts:
-            cards_html.append(
-                f'<a href="?nav={al["nav_key"]}" target="_self" class="alert-card-link">'
-                f'<div class="alert-card" style="border-left:3px solid {al["color"]};">'
-                f'<div class="alert-card-top">'
-                f'<span class="alert-card-name">{html.escape(str(al["title"]))}</span>'
-                f'<span class="alert-card-yr">{al["year"]}</span>'
-                f'</div>'
-                f'<div class="alert-card-nums">'
-                f'<span class="alert-card-val" style="color:{al["color"]};">{al["actual"]:.1f}%</span>'
-                f'<span class="alert-card-target">Target {al["target"]:.1f}%</span>'
-                f'</div>'
-                f'<div class="alert-card-foot">'
-                f'<span class="alert-sev-tag" style="background:{al["bg"]};color:{al["color"]};">{html.escape(str(al["severity"]))}</span>'
-                f'<span class="alert-inspect">&#x2192;</span>'
-                f'</div>'
-                f'</div></a>'
-            )
-
-        strip_html = (
-            f'<div class="alert-strip-shell {shell_cls}">'
-            '<div class="alert-strip-head">'
-            '<div class="alert-head-left">'
-            f'<span class="alert-pulse" style="background:{pulse_col};box-shadow:0 0 8px {pulse_col};"></span>'
-            '<span class="alert-strip-title">Policy Alerts</span>'
-            '<div class="alert-counts">'
-            f'<span class="alert-pill alert-pill-red">{red_n} Critical</span>'
-            f'<span class="alert-pill alert-pill-amber">{amber_n} Watch</span>'
-            f'<span class="alert-pill alert-pill-green">{green_n} On Track</span>'
-            '</div></div>'
-            '</div>'
-            f'<div class="alert-grid">{"".join(cards_html)}</div>'
-            '</div>'
-        )
-        st.markdown(strip_html, unsafe_allow_html=True)
-
-    # 6. Complete Platform Directory — Explore All Dashboards
+    # 5. Complete Platform Directory — Explore All Dashboards
     st.markdown("""
     <div class="exec-sect-line">
         <div class="sect-title-left">
@@ -1533,7 +1348,7 @@ def render() -> None:
         )
     st.markdown(f'<div class="hub-grid">{"".join(hub_cards_html)}</div>', unsafe_allow_html=True)
 
-    # 7. Historical Energy Trends (4 Interactive Tabs)
+    # 6. Historical Energy Trends (4 Interactive Tabs)
     st.markdown(f"""
     <div class="exec-sect-line">
         <div class="sect-title-left">
@@ -1580,7 +1395,7 @@ def render() -> None:
                     "to measure transformation and grid losses."
                 )
             st.markdown(f"""
-            <div style="background: linear-gradient(145deg, rgba(0, 166, 251, 0.12) 0%, rgba(13, 22, 38, 0.95) 50%, rgba(10, 16, 26, 0.98) 100%); border: 1px solid rgba(0, 166, 251, 0.3); border-top: 3px solid #00A6FB; border-radius: 8px; padding: 16px; height: 100%; display: flex; flex-direction: column; justify-content: space-between;">
+            <div style="background: linear-gradient(145deg, rgba(0, 166, 251, 0.12) 0%, rgba(13, 22, 38, 0.95) 50%, rgba(10, 16, 26, 0.98) 100%); border: 1px solid rgba(0, 166, 251, 0.3); border-top: 3px solid #00A6FB; border-radius: 8px; padding: 16px; min-height: 332px; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between;">
                 <div>
                     <div style="font-size: 11px; font-weight: 800; color: #38BDF8; letter-spacing: 0.8px; text-transform: uppercase;">Energy Lost on the Way</div>
                     <div style="font-size: 24px; font-weight: 800; color: #F8FAFC; font-family: 'JetBrains Mono', monospace; margin: 6px 0; text-shadow: 0 0 10px rgba(0,166,251,0.3);">
@@ -1622,7 +1437,7 @@ def render() -> None:
                 mix_head = "Where Our Energy Comes From"
                 mix_card_body = '<p style="color:#94A3B8;font-size:12px;margin:0;">No source-level primary supply rows in the active year filter.</p>'
             st.markdown(
-                '<div style="background: linear-gradient(145deg, rgba(16, 185, 129, 0.12) 0%, rgba(14, 28, 22, 0.95) 50%, rgba(9, 18, 14, 0.98) 100%); border: 1px solid rgba(16, 185, 129, 0.3); border-top: 3px solid #10B981; border-radius: 8px; padding: 16px; height: 100%;">'
+                '<div style="background: linear-gradient(145deg, rgba(16, 185, 129, 0.12) 0%, rgba(14, 28, 22, 0.95) 50%, rgba(9, 18, 14, 0.98) 100%); border: 1px solid rgba(16, 185, 129, 0.3); border-top: 3px solid #10B981; border-radius: 8px; padding: 16px; min-height: 332px; height: 100%; box-sizing: border-box;">'
                 f'<div style="font-size: 11px; font-weight: 800; color: #34D399; letter-spacing: 0.8px; text-transform: uppercase; margin-bottom: 10px;">{mix_head}</div>'
                 f'<div style="display: flex; flex-direction: column; gap: 7px;">{mix_card_body}</div>'
                 '</div>',
@@ -1676,6 +1491,14 @@ def render() -> None:
         }, {"calendar_year": "Year"}),
         unit_note=u_elec,
     )
+    watchlist = evaluate_policy_alerts(
+        overview_df=ov,
+        primary_df=ps,
+        re_df=re,
+        gas_df=gas,
+        gen_df=ge,
+    )
+    all_alerts = watchlist.get("alerts", [])
     if all_alerts:
         alerts_df = pd.DataFrame([
             {
@@ -1715,7 +1538,7 @@ def render() -> None:
         f"Live 5-year forecasts project forward to {proj_yr} across Q1–Q10; least-cost merit-order dispatch lowers tariff pressure.",
     ])
 
-    # 8. Key Takeaways (Live-grounded Strategic Briefings)
+    # 7. Key Takeaways (Live-grounded Strategic Briefings)
     st.markdown("""
     <div class="exec-sect-line">
         <div class="sect-title-left">
